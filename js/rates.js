@@ -163,3 +163,15 @@ export function localCurrency() {
   }
   return null;
 }
+
+// Валюты барабана рядом с суммой на главном экране: первой — текущая (по
+// умолчанию), затем основная, затем валюты конвертера (или местная/доллар/евро).
+// Только валюты с известным курсом; до 6 штук.
+export function wheelCurrencies() {
+  const s = store.getState().settings;
+  const base = store.baseCurrency();
+  const extra = Array.isArray(s.convCurrencies) ? s.convCurrencies : [localCurrency(), 'USD', 'EUR'];
+  return [...new Set([store.currentCurrency(), base, ...extra])]
+    .filter((c) => c && CURRENCIES[c] && (c === base || store.rateToBase(c) != null))
+    .slice(0, 6);
+}

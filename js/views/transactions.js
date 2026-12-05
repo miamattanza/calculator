@@ -7,7 +7,7 @@ import { el, clear, sheet, field, segmented, toast, confirmDialog, choiceDialog,
 import { money, signedMoney, formatDate, dateISO, addDays, CURRENCIES, roundRate, locale } from '../format.js';
 import { openSearch } from './search.js';
 import { openCategoryEditor, openConverter, openRateDialog } from './settings.js';
-import { ensureRate } from '../rates.js';
+import { ensureRate, wheelCurrencies } from '../rates.js';
 
 // ---- Форма операции (переиспользуемая) ----
 
@@ -194,6 +194,68 @@ export function openTransactionForm(existing) {
   setTimeout(() => amountInput.focus(), 300);
 }
 
+// Барабан валюты рядом с суммой: вертикальная «лента» символов в окошке высотой
+// в одну строку. Свайп вверх — следующая валюта, вниз — предыдущая (по кругу),
+// тап — следующая. Щелчок-вибро на каждом переключении. Первая валюта списка —
+// по умолчанию (текущая); любая другая подсвечивается «таблеткой».
+function buildCurrencyDrum(list, selected, onChange) {
+  const sym = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
+  const box = el('span.cur-drum-box');
+  const wrap = el('span.cur-drum', { role: 'button', 'aria-label': t('currency') });
+  const track = el('span.cur-drum-track');
+  const items = list.map((c) => el('span.cur-drum-item', { text: sym(c), title: c }));
+  items.forEach((i) => track.appendChild(i));
+  wrap.appendChild(track);
+  box.appendChild(wrap);
+  const single = list.length < 2;
+  box.classList.toggle('single', single);
+  let idx = Math.max(0, list.indexOf(selected));
+  const H = () => (items[0] && items[0].offsetHeight) || 1;
+  const layout = (anim, dragPx = 0) => {
+    if (!items.length) return;
+    track.style.transition = anim ? 'transform .34s cubic-bezier(.34,1.4,.5,1)' : 'none';
+    track.style.transform = `translateY(${-idx * H() + dragPx}px)`;
+    const w = items[idx].offsetWidth;
+    if (w) wrap.style.width = w + 'px';
+    box.classList.toggle('alt', idx !== 0);
+  };
+  requestAnimationFrame(() => layout(false));
+  const set = (n) => {
+    idx = ((n % list.length) + list.length) % list.length;
+    layout(true);
+    if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+    onChange(list[idx]);
+  };
+  let y0 = null, dy = 0, moved = false;
+  const start = (y) => { if (single) return; y0 = y; dy = 0; moved = false; };
+  const mv = (y, e) => {
+    if (y0 == null) return;
+    dy = y - y0;
+    if (Math.abs(dy) > 4) moved = true;
+    if (moved) { if (e && e.cancelable) e.preventDefault(); layout(false, Math.max(-H(), Math.min(H(), dy * 0.7))); }
+  };
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (!moved) { set(idx + 1); return; }
+    if (dy < -H() * 0.22) set(idx + 1);
+    else if (dy > H() * 0.22) set(idx - 1);
+    else layout(true);
+  };
+  // Жесты барабана не должны листать окна Расходы/Доходы и прокручивать экран.
+  box.addEventListener('touchstart', (e) => { e.stopPropagation(); start(e.touches[0].clientY); }, { passive: true });
+  box.addEventListener('touchmove', (e) => { e.stopPropagation(); mv(e.touches[0].clientY, e); }, { passive: false });
+  box.addEventListener('touchend', (e) => { e.stopPropagation(); end(); });
+  box.addEventListener('mousedown', (e) => {
+    e.stopPropagation(); e.preventDefault();
+    start(e.clientY);
+    const mm = (ev) => mv(ev.clientY, ev);
+    const mu = () => { end(); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
+    window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+  });
+  return { el: box, layout };
+}
+
 // ---- Экран «Обзор» ----
 // Два окна со свайпом: «Расходы» (синее) и «Доходы» (зелёное).
 // В окне «Расходы» главное число — расходы, ниже доходы и общий баланс;
@@ -203,6 +265,7 @@ let homeMode = 'expense'; // 'expense' | 'income'
 let entryDigits = '';     // набираемая сумма (целое, в основной валюте)
 let sumParts = [];        // «лента» калькулятора: [{v, op}] — op ('+'/'×') связывает v со следующим числом
 let opMode = '+';         // текущий оператор кнопки: '+' или '×' (переключается долгим нажатием)
+let entryCurOverride = null; // валюта, выбранная барабаном для ЭТОЙ записи (null — текущая)
 let catPage = 0;          // текущая страница категорий
 const CATS_PER_PAGE = 8;
 // Зазор между страницами категорий (должен совпадать с gap в CSS .cat-track и
@@ -558,8 +621,19 @@ export function renderHome(root) {
   // --- Табло суммы ---
   const amountEl = el('.entry-amount');
   const tapeEl = el('.entry-tape', { 'aria-hidden': 'true' });   // «лента» слагаемых (кнопка +)
-  const entryCur = store.currentCurrency(); // ввод — в текущей («ходовой») валюте
-  const curSym = (CURRENCIES[entryCur] && CURRENCIES[entryCur].symbol) || entryCur;
+  // Валюта ввода — барабан рядом с суммой: по умолчанию текущая («ходовая»);
+  // свайп вверх/вниз (или тап) выбирает другую валюту для ЭТОЙ записи. После
+  // записи барабан возвращается к текущей валюте.
+  const wheel = wheelCurrencies();
+  if (entryCurOverride && !wheel.includes(entryCurOverride)) entryCurOverride = null;
+  const entryCur = () => entryCurOverride || store.currentCurrency();
+  const symOf = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
+  const numEl = el('span.entry-num');
+  const drum = buildCurrencyDrum(wheel, entryCur(), (c) => {
+    entryCurOverride = c === store.currentCurrency() ? null : c;
+    renderAmount();
+  });
+  amountEl.append(numEl, drum.el);
   const decSep = () => (1.1).toLocaleString(locale()).replace(/[0-9]/g, '') || '.';
   const fmtNum = (n) => n.toLocaleString(locale(), { maximumFractionDigits: 2 });
   const renderTape = () => {
@@ -580,13 +654,14 @@ export function renderHome(root) {
       const s = (parseInt(ip || '0', 10) || 0).toLocaleString(locale());
       disp = entryDigits.indexOf('.') >= 0 ? s + decSep() + (fp || '') : s;
     }
-    const full = disp + ' ' + curSym;
-    amountEl.textContent = full;
+    const full = disp + ' ' + symOf(entryCur());
+    numEl.textContent = disp;
     // Подгоняем размер, чтобы длинные суммы (до 8 цифр) не переносились и знак
     // валюты оставался в строке (не уходил вниз и не наезжал на «+»).
     const L = full.length;
     amountEl.style.fontSize = L > 13 ? '28px' : L > 11 ? '32px' : L > 9 ? '37px' : '';
     amountEl.classList.toggle('zero', (parseFloat(entryDigits) || 0) <= 0 && !sumParts.length);
+    drum.layout(false);
     renderTape();
   };
   // Сигнал отказа ввода (превышен лимит цифр): дрожание + вибро + звук (по настройке).
@@ -676,8 +751,10 @@ export function renderHome(root) {
     if (v <= 0) { amountEl.classList.add('shake'); setTimeout(() => amountEl.classList.remove('shake'), 400); return false; }
     entryDigits = ''; sumParts = []; opMode = '+';
     const cat = store.categoryById(categoryId);
-    // Валюта операции: своя у категории, иначе — текущая («ходовая»).
-    let cur = (cat && cat.currency) || store.currentCurrency();
+    // Валюта операции: выбранная барабаном (явный выбор важнее всего), иначе —
+    // своя у категории, иначе — текущая. Барабан после записи — к текущей.
+    let cur = entryCurOverride || (cat && cat.currency) || store.currentCurrency();
+    entryCurOverride = null;
     let rate = store.rateToBase(cur);
     // Курса нет — пробуем загрузить онлайн. Если не вышло (офлайн), не пишем в
     // чужой валюте (иначе 1:1 — доллары превратились бы в рубли): пишем в основной.
@@ -755,6 +832,10 @@ export function renderHome(root) {
     chip.dataset.catId = cat.id;
     let timer = null, sx = 0, sy = 0, moved = false, dragging = false, longFired = false;
     let startPage = 0, lastX = 0, lastY = 0, edgeDir = 0, edgeTimer = null;
+    // Прокрутка экрана на момент взятия плитки: если экран сдвигается (авто-
+    // опускание к корзине), плитку компенсируем на ту же величину — под пальцем.
+    let scroll0 = 0, revealRaf = 0;
+    const scrollComp = () => scroll0 - (root.scrollTop || 0);
     // «Призрак» пустой ячейки с плюсиком на месте, откуда «взята» плитка.
     let ghost = null;
     const removeGhost = () => { if (ghost) { ghost.remove(); ghost = null; } };
@@ -809,7 +890,7 @@ export function renderHome(root) {
     const setPos = (anim) => {
       const w = catViewport.offsetWidth || 1;
       chip.style.transition = anim ? 'transform .26s cubic-bezier(.32,.72,0,1)' : 'none';
-      chip.style.transform = `translate(${(lastX - sx) + (catPage - startPage) * (w + CAT_PAGE_GAP)}px, ${lastY - sy}px) scale(1.12)`;
+      chip.style.transform = `translate(${(lastX - sx) + (catPage - startPage) * (w + CAT_PAGE_GAP)}px, ${lastY - sy - scrollComp()}px) scale(1.12)`;
       updateGhost();
       updateTrash();
     };
@@ -856,7 +937,29 @@ export function renderHome(root) {
       ghost.style.width = chip.offsetWidth + 'px';
       ghost.style.height = chip.offsetHeight + 'px';
       chip.parentElement.appendChild(ghost);
+      scroll0 = root.scrollTop || 0;
       setPos(false);
+      revealTrash();
+    };
+    // Если клавиша «0» (корзина) скрыта за верхним краем, плавно опускаем экран
+    // ровно настолько, чтобы она стала видна (+ небольшой отступ). Плитка при
+    // этом остаётся под пальцем (см. scrollComp в setPos).
+    const revealTrash = () => {
+      cancelAnimationFrame(revealRaf);
+      const top = root.getBoundingClientRect().top;
+      const need = (top + 10) - zeroKey.getBoundingClientRect().top;   // >0 — скрыта
+      if (need <= 0 || !(root.scrollTop > 0)) return;
+      const from = root.scrollTop, to = Math.max(0, from - need), t0 = performance.now(), DUR = 260;
+      const ease = (k) => 1 - Math.pow(1 - k, 3);
+      const step = (now) => {
+        if (!dragging) return;
+        const k = Math.min(1, (now - t0) / DUR);
+        root.scrollTop = from + (to - from) * ease(k);
+        setPos(false);
+        highlight(lastX, lastY);
+        if (k < 1) revealRaf = requestAnimationFrame(step);
+      };
+      revealRaf = requestAnimationFrame(step);
     };
     const down = (x, y) => { sx = x; sy = y; lastX = x; lastY = y; moved = false; dragging = false; longFired = false; timer = setTimeout(startDrag, 350); };
     const move = (x, y, e) => {
@@ -868,7 +971,7 @@ export function renderHome(root) {
       if (d && d.kind === 'trash') clearEdge(); else armEdge();
     };
     const up = (x, y) => {
-      clearTimeout(timer); clearEdge();
+      clearTimeout(timer); clearEdge(); cancelAnimationFrame(revealRaf);
       if (dragging) {
         const d = resolveDrop(x, y);
         chip.classList.remove('dragging'); chip.style.transition = ''; chip.style.transform = ''; clearTargets();
