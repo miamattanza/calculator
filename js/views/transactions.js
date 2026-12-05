@@ -6,7 +6,8 @@ import { t } from '../i18n.js';
 import { el, clear, sheet, field, segmented, toast, confirmDialog, choiceDialog, catIcon } from '../dom.js';
 import { money, signedMoney, formatDate, dateISO, addDays, CURRENCIES, roundRate, locale } from '../format.js';
 import { openSearch } from './search.js';
-import { openCategoryEditor, openConverter } from './settings.js';
+import { openCategoryEditor, openConverter, openRateDialog } from './settings.js';
+import { ensureRate } from '../rates.js';
 
 // ---- Форма операции (переиспользуемая) ----
 
@@ -52,12 +53,21 @@ export function openTransactionForm(existing) {
   function syncRateVisibility() {
     rateField.row.style.display = model.currency === base ? 'none' : '';
   }
-  currencySelect.addEventListener('change', () => {
-    model.currency = currencySelect.value;
-    amountCur.textContent = curSymbol(model.currency);
-    if (model.currency === base) { model.rate = 1; rateField.input.value = 1; }
-    else { const r = store.rateToBase(model.currency); if (r) { model.rate = roundRate(r); rateField.input.value = roundRate(r); } }
+  // Смена валюты операции: курс берём актуальный (при необходимости загружаем
+  // онлайн, вручную — только офлайн). Старый курс НЕ оставляем: иначе сумма в
+  // новой валюте считалась бы по курсу прежней (100 000 сумов = 100 000 ₽).
+  let prevCurrency = model.currency;
+  const applyCurrency = (code) => {
+    model.currency = code; prevCurrency = code;
+    amountCur.textContent = curSymbol(code);
+    model.rate = code === base ? 1 : store.rateToBase(code);
+    rateField.input.value = code === base ? 1 : roundRate(model.rate);
     syncRateVisibility();
+  };
+  currencySelect.addEventListener('change', async () => {
+    const code = currencySelect.value;
+    if (await ensureRate(code)) { applyCurrency(code); return; }
+    openRateDialog(code, (ok) => { if (ok) applyCurrency(code); else currencySelect.value = prevCurrency; });
   });
 
   // Категории
@@ -169,10 +179,13 @@ export function openTransactionForm(existing) {
     const amt = parseFloat(model.amount);
     if (!amt || amt <= 0) { error.textContent = t('invalid_amount'); return; }
     if (!model.categoryId) { error.textContent = t('required'); return; }
+    // Курс: для основной валюты — 1; для другой — снимок курса (без «1:1»).
+    const rate = model.currency === base ? 1 : (parseFloat(model.rate) || store.rateToBase(model.currency));
+    if (!(rate > 0)) { error.textContent = t('rate_unknown'); return; }
     await store.saveTransaction({
       id: existing ? existing.id : undefined,
       type: model.type, amount: amt,
-      currency: model.currency, rate: parseFloat(model.rate) || 1,
+      currency: model.currency, rate,
       categoryId: model.categoryId, date: model.date, note: model.note,
     });
     modal.close();
@@ -666,8 +679,9 @@ export function renderHome(root) {
     // Валюта операции: своя у категории, иначе — текущая («ходовая»).
     let cur = (cat && cat.currency) || store.currentCurrency();
     let rate = store.rateToBase(cur);
-    // Защита: без известного курса не записываем в чужой валюте (иначе 1:1 —
-    // доллары превратились бы в рубли). Пишем в основной валюте.
+    // Курса нет — пробуем загрузить онлайн. Если не вышло (офлайн), не пишем в
+    // чужой валюте (иначе 1:1 — доллары превратились бы в рубли): пишем в основной.
+    if (rate == null && await ensureRate(cur)) rate = store.rateToBase(cur);
     if (rate == null) { cur = base; rate = 1; }
     await store.saveTransaction({ type: homeMode, amount: v, currency: cur, rate, categoryId, date: dateISO(), note: '' });
     // saveTransaction → подписка → renderHome (табло сбрасывается, история обновляется)
@@ -971,7 +985,16 @@ export function renderHome(root) {
   const fit = settings.fitHistory !== false;
   const maxRows = Math.max(1, parseInt(settings.maxRows, 10) || 10);
   const histWrap = el('.mini-hist');
-  const head = el('.mini-hist-head', {}, [el('span', { text: t('history') })]);
+  // Справа от «История» (над колонкой сумм) — итог за текущий месяц: траты в
+  // «Расходах», поступления в «Доходах» (в основной валюте).
+  const [mFrom, mTo] = store.periodRange('month');
+  const mTot = store.totals(mFrom, mTo);
+  const mVal = homeMode === 'income' ? mTot.income : mTot.expense;
+  const monthLbl = formatDate(mFrom, { month: 'long' });
+  const head = el('.mini-hist-head', {}, [
+    el('span', { text: t('history') }),
+    el('span.mini-hist-total', { title: monthLbl, text: `${monthLbl} · ${money(Math.round(mVal), base)}` }),
+  ]);
   histWrap.appendChild(head);
   pager.appendChild(histWrap);
 
@@ -999,7 +1022,10 @@ export function renderHome(root) {
       const row = renderRow(trx, base);
       group.appendChild(row);
       shown++;
-      if (shown >= minShow && row.getBoundingClientRect().bottom > limitY) { group.removeChild(row); shown--; break; }
+      // Минимум (до 5) строк показываем всегда — даже если они ниже края экрана
+      // (экран прокручивается). Раньше при 1–4 операциях (часто в «Доходах») на
+      // небольших экранах последняя строка удалялась и история казалась пустой.
+      if (shown > minShow && row.getBoundingClientRect().bottom > limitY) { group.removeChild(row); shown--; break; }
     }
   } else {
     for (const trx of list.slice(0, maxRows)) { group.appendChild(renderRow(trx, base)); shown++; }
@@ -1135,10 +1161,12 @@ export function wrapSwipeRow(content, trx) {
     return nx;
   };
 
-  let sx = 0, sy = 0, dir = null, dragging = false, longFired = false, longTimer = null, startX = 0;
+  let sx = 0, sy = 0, dir = null, dragging = false, longFired = false, longTimer = null, startX = 0, onContent = false;
   const begin = (x, y, target) => {
     measure();
     sx = x; sy = y; dir = null; dragging = true; longFired = false;
+    // Касание видимой части строки (иконка/«хвост») — для закрытия тапом.
+    onContent = !!(target && target.closest && target.closest('.swipe-content'));
     startX = openState === -1 ? -DEL_W : openState === 1 ? COMMENT_W : 0;
     anim(false);
     // Долгое нажатие → редактирование только для закрытой строки. Когда открыт
@@ -1164,6 +1192,9 @@ export function wrapSwipeRow(content, trx) {
     dragging = false;
     // Вертикаль или короткий тап — ничего не делаем (защита от случайных
     // нажатий). Редактирование срабатывает только по долгому нажатию (выше).
+    // Исключение: строка открыта (комментарий/удаление) — одиночный тап по её
+    // видимой части (иконке) плавно возвращает её на место.
+    if (dir === null && openState !== 0 && onContent) { closeFn(); return; }
     if (dir !== 'h') return;
     const moved = x - sx;
     // Магнит: доводим до ближайшего устойчивого положения.

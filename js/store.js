@@ -173,6 +173,28 @@ export function convertFromBase(baseValue, cur) {
   return r ? baseValue / r : baseValue;
 }
 
+// Починка курсов в операциях (снимок «1 валюта операции = rate основной»):
+//  • валюта операции = основной → курс обязан быть 1;
+//  • валюта операции ≠ основной, а курс отсутствует или ровно 1 (так бывало, если
+//    курс был неизвестен при записи/смене основной валюты) — суммы считались 1:1
+//    (100 000 сумов = 100 000 ₽). Берём известный курс к основной.
+// Возвращает число исправленных записей.
+export async function repairRates() {
+  const base = state.settings.baseCurrency;
+  let fixed = 0;
+  const fix = async (store, item) => {
+    const r = Number(item.rate);
+    let next = null;
+    if (!item.currency || item.currency === base) { if (r !== 1) next = 1; }
+    else if (!(r > 0) || r === 1) { const known = rateToBase(item.currency); if (known && known !== 1) next = known; }
+    if (next != null) { item.rate = next; await db.put(store, item); fixed++; }
+  };
+  for (const t of state.transactions) await fix('transactions', t);
+  for (const p of state.planned) await fix('planned', p);
+  if (fixed) emit();
+  return fixed;
+}
+
 // Безопасная смена ОСНОВНОЙ валюты: прошлые операции не «переклеиваются» —
 // они хранят свою валюту и сумму; пересчитываем лишь курс к новой базе и
 // карту курсов, чтобы статистика оставалась верной. Если курс новой базы к

@@ -4,7 +4,8 @@
 import * as store from '../store.js';
 import { t, availableLangs, LANG_NAMES } from '../i18n.js';
 import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, rowCols, swipeDeleteRow } from '../dom.js';
-import { CURRENCIES, roundRate, currencyFlag } from '../format.js';
+import { CURRENCIES, currencyFlag } from '../format.js';
+import { updateRates, ensureRate, preciseRate, localCurrency } from '../rates.js';
 import { APP_VERSION } from '../models.js';
 import { iconByKey, iconsByType } from '../icons.js';
 import { startOnboarding } from '../onboarding.js';
@@ -28,8 +29,16 @@ export function renderSettings(root, rerenderApp) {
   const curSelect = el('select.row-control', {}, Object.keys(CURRENCIES).map((code) =>
     el('option', { value: code, selected: code === s.baseCurrency }, `${code} · ${CURRENCIES[code].symbol}`)));
   curSelect.addEventListener('change', async () => {
-    await store.changeBaseCurrency(curSelect.value);
-    rerenderApp();
+    const code = curSelect.value, prev = store.baseCurrency();
+    // Чтобы прошлые операции пересчитались верно, нужен курс новой основной к
+    // старой: сначала пробуем загрузить онлайн, вручную — только если офлайн.
+    const apply = async () => {
+      await store.changeBaseCurrency(code);
+      rerenderApp();
+      updateRates({ force: true }).then((ok) => { if (ok) rerenderApp(); });
+    };
+    if (await ensureRate(code)) { await apply(); return; }
+    openRateDialog(code, async (ok) => { if (ok) await apply(); else curSelect.value = prev; });
   });
 
   // Текущая («ходовая») валюта — в ней записываются новые операции (напр. в
@@ -41,8 +50,9 @@ export function renderSettings(root, rerenderApp) {
     el('option', { value: code, selected: code === curNow }, `${code} · ${CURRENCIES[code].symbol}`)));
   curNowSelect.addEventListener('change', async () => {
     const code = curNowSelect.value;
-    if (isRated(code)) { await store.setSetting('currentCurrency', code); rerenderApp(); return; }
-    // Курса нет — открываем ввод курса прямо здесь.
+    if (isRated(code) || await ensureRate(code)) { await store.setSetting('currentCurrency', code); rerenderApp(); return; }
+    // Курса нет и загрузить не удалось (офлайн) — ввод курса вручную.
+    toast(t('rates_error'));
     openRateDialog(code, async (ok) => {
       if (ok) { await store.setSetting('currentCurrency', code); rerenderApp(); }
       else { curNowSelect.value = curNow; }
@@ -674,64 +684,21 @@ export function applyBackground(id) {
 
 // ---- Конвертер валют ----
 
-// Обновление курсов онлайн. Основной источник — open.er-api.com (рыночные
-// курсы). Резерв — официальные курсы ЦБ РФ (JSON-зеркало cbr-xml-daily.ru),
-// на случай если основной сервис недоступен. Возвращённые курсы объединяются с
-// уже заданными вручную (их не затираем, если источник валюту не отдал).
-async function fetchRates(base, onOk, onErr) {
-  const apply = async (fetched) => {
-    if (!fetched || !Object.keys(fetched).length) throw new Error('empty');
-    const rates = { ...(store.getState().settings.rates || {}), ...fetched };
-    rates[base] = 1;
-    await store.setSetting('rates', rates);
-    onOk();
-  };
-  try { await apply(await fetchFromErApi(base)); return; } catch (e) { /* пробуем резерв */ }
-  try { await apply(await fetchFromCBR(base)); return; } catch (e) { /* оба источника недоступны */ }
-  onErr();
+// Число без валюты: крупные — до 2 знаков, мелкие — 4 значащие цифры.
+function fmtNum(v) {
+  const n = Number(v) || 0;
+  const a = Math.abs(n);
+  const opts = a >= 1 || a === 0 ? { maximumFractionDigits: 2 } : { maximumSignificantDigits: 4 };
+  return n.toLocaleString(undefined, opts);
 }
+const sym = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
 
-// Основной источник: open.er-api.com (1 base = j.rates[code] code).
-async function fetchFromErApi(base) {
-  const res = await fetch(`https://open.er-api.com/v6/latest/${base}`);
-  const j = await res.json();
-  if (!j || j.result !== 'success' || !j.rates) throw new Error('bad');
-  const out = {};
-  for (const code of Object.keys(CURRENCIES)) {
-    if (code === base) { out[code] = 1; continue; }
-    const perBase = j.rates[code];
-    if (perBase) out[code] = roundRate(1 / perBase); // 1 <code> = 1/perBase базовой (до десятых)
-  }
-  return out;
-}
-
-// Резерв: официальные курсы ЦБ РФ. Valute[code] = { Value, Nominal } — сколько
-// рублей за Nominal единиц валюты. Пересчитываем к нужной базе через рубль.
-async function fetchFromCBR(base) {
-  const res = await fetch('https://www.cbr-xml-daily.ru/daily_json.js');
-  const j = await res.json();
-  if (!j || !j.Valute) throw new Error('bad');
-  const rubPer = (code) => {
-    if (code === 'RUB') return 1;
-    const v = j.Valute[code];
-    return v && v.Value > 0 && v.Nominal > 0 ? v.Value / v.Nominal : null;
-  };
-  const baseRub = rubPer(base);
-  if (!baseRub) throw new Error('no base rate');
-  const out = {};
-  for (const code of Object.keys(CURRENCIES)) {
-    if (code === base) { out[code] = 1; continue; }
-    const cr = rubPer(code);
-    if (cr) out[code] = roundRate(cr / baseRub); // 1 code = cr руб = cr/baseRub базовой
-  }
-  return out;
-}
-
-// Быстрый ввод курса валюты к основной — когда выбирают валюту без курса.
-function openRateDialog(code, onDone) {
+// Ввод курса вручную (запасной путь — когда онлайн-курсы недоступны).
+export function openRateDialog(code, onDone) {
   const base = store.baseCurrency();
   let saved = false;
-  const input = el('input.select', { type: 'text', inputmode: 'decimal', placeholder: '0' });
+  const known = store.rateToBase(code);
+  const input = el('input.select', { type: 'text', inputmode: 'decimal', placeholder: '0', value: known ? String(known) : '' });
   const err = el('.form-error');
   const saveBtn = el('button.btn-primary', { type: 'button', text: t('save') });
   const body = el('.form', {}, [
@@ -744,8 +711,9 @@ function openRateDialog(code, onDone) {
     const v = parseFloat((input.value || '').replace(',', '.'));
     if (!(v > 0)) { err.textContent = t('invalid_amount'); return; }
     const next = { ...(store.getState().settings.rates || {}) };
-    next[code] = roundRate(v);
+    next[code] = preciseRate(v);
     await store.setSetting('rates', next);
+    await store.repairRates();
     saved = true; modal.close(); onDone(true);
   });
   setTimeout(() => input.focus(), 250);
@@ -754,124 +722,164 @@ function openRateDialog(code, onDone) {
 export function openConverter() {
   const base = store.baseCurrency();
   const codes = Object.keys(CURRENCIES);
-  const rates = () => { const r = { ...(store.getState().settings.rates || {}) }; r[base] = 1; return r; };
-  const rateFor = (c) => (c === base ? 1 : (Number(rates()[c]) || null));
+  const rateFor = (c) => (c === base ? 1 : store.rateToBase(c));
+  const uniq = (arr) => [...new Set(arr.filter((c) => c && CURRENCIES[c]))];
 
-  // Список валют конвертера (пользователь добавляет/удаляет). По умолчанию —
-  // только валюты с уже заданным курсом (на новом устройстве список пуст, и
-  // валюты добавляются кнопкой «Добавить валюту»).
+  // Список валют конвертера: по умолчанию короткий (до 5 + основная) — текущая
+  // валюта, валюта страны, где вы находитесь, валюты ваших операций, затем
+  // доллар/евро. Остальные — «Добавить валюту»; удаление — свайпом влево.
+  const local = localCurrency();
+  // Валюты, которыми вы реально пользуетесь (операции и категории), — по частоте.
+  const usedCurrencies = () => {
+    const cnt = new Map();
+    const st = store.getState();
+    for (const x of st.transactions) if (x.currency) cnt.set(x.currency, (cnt.get(x.currency) || 0) + 1);
+    for (const c of st.categories) if (c.currency) cnt.set(c.currency, (cnt.get(c.currency) || 0) + 1);
+    return [...cnt.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]);
+  };
   const getList = () => {
     const s = store.getState().settings;
-    if (Array.isArray(s.convCurrencies)) return s.convCurrencies.filter((c) => c !== base && CURRENCIES[c]);
-    return Object.keys(s.rates || {}).filter((c) => c !== base && CURRENCIES[c] && Number(s.rates[c]) > 0);
+    if (Array.isArray(s.convCurrencies)) return uniq(s.convCurrencies).filter((c) => c !== base);
+    return uniq([store.currentCurrency(), local, ...usedCurrencies(), 'USD', 'EUR', 'GBP', 'CNY'])
+      .filter((c) => c !== base).slice(0, 5);
   };
+  // Разово: раньше список по умолчанию включал ВСЕ валюты с курсом (огромный
+  // список). Если он «раздут» — возвращаемся к короткому списку по умолчанию.
+  if (!store.getState().settings.convListV2) {
+    const cl = store.getState().settings.convCurrencies;
+    if (Array.isArray(cl) && cl.length > 6) store.setSetting('convCurrencies', null);
+    store.setSetting('convListV2', true);
+  }
   const setList = (arr) => store.setSetting('convCurrencies', arr);
 
+  // Стартовая пара: «валюта страны → основная», иначе «доллар (евро) → основная».
+  // Сохранённая пара используется, если она осмысленна (не «X → X»).
+  const defFrom = local && local !== base ? local : (base !== 'USD' ? 'USD' : 'EUR');
+  const s0 = store.getState().settings;
+  let from = s0.convFrom && CURRENCIES[s0.convFrom] ? s0.convFrom : defFrom;
+  let to = s0.convTo && CURRENCIES[s0.convTo] ? s0.convTo : base;
+  if (from === to) { from = defFrom; to = base; }
+  if (from === to) to = from === 'USD' ? 'EUR' : 'USD';
+
   const body = el('.form');
-  const amountInput = el('input.select', { type: 'text', inputmode: 'decimal', value: '1' });
+  const amountInput = el('input.select.conv-amount', { type: 'text', inputmode: 'decimal', value: '100' });
   amountInput.addEventListener('input', () => { amountInput.value = amountInput.value.replace(/[^\d.,]/g, ''); calc(); });
   const fromSel = el('select.select');
   const toSel = el('select.select');
-  // Последний выбор пары валют запоминается между открытиями конвертера.
-  const savedFrom = store.getState().settings.convFrom;
-  const savedTo = store.getState().settings.convTo;
   const result = el('.conv-result');
-  const calc = () => {
-    const a = parseFloat(amountInput.value.replace(',', '.')) || 0;
-    const rf = rateFor(fromSel.value), rt = rateFor(toSel.value);
-    if (rf == null || rt == null) { result.textContent = t('rate_unknown'); return; }
-    const out = a * rf / rt;
-    result.textContent = `${a} ${fromSel.value} = ${out.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${toSel.value}`;
-  };
-  fromSel.addEventListener('change', () => { store.setSetting('convFrom', fromSel.value); calc(); });
-  toSel.addEventListener('change', () => { store.setSetting('convTo', toSel.value); calc(); });
+  const status = el('.conv-status');
 
-  // Кнопка «⇄» между валютами: меняет местами выбранные валюты (и запоминает).
-  const swapBtn = el('button.conv-swap', {
-    type: 'button', 'aria-label': t('swap_currencies'), text: '⇄',
-    onClick: () => {
-      const a = fromSel.value, b = toSel.value;
-      fromSel.value = b; toSel.value = a;
-      store.setSetting('convFrom', fromSel.value);
-      store.setSetting('convTo', toSel.value);
-      calc();
-    },
-  });
+  const amount = () => parseFloat((amountInput.value || '').replace(',', '.')) || 0;
+  // a единиц валюты f → в валюте c (через основную). null — курса нет.
+  const convert = (a, f, c) => { const rf = rateFor(f), rc = rateFor(c); return rf == null || rc == null ? null : a * rf / rc; };
 
-  const fillOptions = (sel, preferred) => {
-    const prev = sel.value || preferred;
-    const opts = [base, ...getList()];
+  const fillOptions = (sel, val) => {
+    const opts = uniq([base, ...getList(), from, to]);
     clear(sel);
-    for (const c of opts) sel.appendChild(el('option', { value: c }, `${c} · ${CURRENCIES[c].symbol}`));
-    sel.value = opts.includes(prev) ? prev : opts[0];
+    for (const c of opts) sel.appendChild(el('option', { value: c }, `${c} · ${sym(c)}`));
+    sel.value = val;
   };
 
-  // Курсы к основной валюте (правятся вручную). Каждую валюту можно удалить
-  // свайпом влево, как строку истории.
-  const ratesWrap = el('.trx-group');
-  const drawRates = () => {
-    clear(ratesWrap);
-    const r = rates();
-    const list = getList();
-    if (!list.length) { ratesWrap.appendChild(el('.mini-empty', { text: '—' })); return; }
-    for (const c of list) {
-      const inp = el('input.conv-rate-input', { type: 'text', inputmode: 'decimal', value: r[c] != null ? roundRate(r[c]) : '', placeholder: '—' });
-      inp.addEventListener('change', async () => {
-        const next = { ...(store.getState().settings.rates || {}) };
-        const v = parseFloat(inp.value.replace(',', '.'));
-        if (v > 0) { const rr = roundRate(v); next[c] = rr; inp.value = rr; } else delete next[c];
-        await store.setSetting('rates', next); calc();
+  const listWrap = el('.trx-group.conv-list');
+  const calc = () => {
+    const a = amount();
+    const out = convert(a, from, to);
+    result.textContent = out == null ? t('rate_unknown') : `${fmtNum(a)} ${sym(from)} = ${fmtNum(out)} ${sym(to)}`;
+    // Живой пересчёт: та же сумма во всех валютах списка.
+    listWrap.querySelectorAll('[data-cur]').forEach((node) => {
+      const c = node.dataset.cur;
+      const v = convert(a, from, c);
+      node.querySelector('.conv-val').textContent = v == null ? '—' : `${fmtNum(v)} ${sym(c)}`;
+    });
+  };
+
+  const drawList = () => {
+    clear(listWrap);
+    const rows = uniq([base, ...getList()]).filter((c) => c !== from);
+    for (const c of rows) {
+      const r = rateFor(c);
+      const rateBtn = el('button.conv-rate-btn', {
+        type: 'button',
+        text: c === base ? (CURRENCIES[c].name || '') : (r == null ? t('set_rate') : `1 ${c} = ${fmtNum(r)} ${sym(base)}`),
+        onClick: (e) => { e.stopPropagation(); if (c !== base) openRateDialog(c, (ok) => { if (ok) redraw(); }); },
       });
-      const content = el('.conv-rate-row', {}, [
-        el('.conv-rate-cur', {}, [
-          el('span.conv-flag', { text: currencyFlag(c) }),
-          el('span', { text: `${c} · ${CURRENCIES[c].symbol}` }),
-        ]),
-        inp,
+      const content = el('.conv-row', { dataset: { cur: c } }, [
+        el('span.conv-flag', { text: currencyFlag(c) }),
+        el('.conv-row-main', {}, [el('.conv-code', { text: c }), rateBtn]),
+        el('.conv-val'),
       ]);
-      ratesWrap.appendChild(swipeDeleteRow(content, async () => {
-        await setList(list.filter((x) => x !== c));
+      // Тап по строке — сделать её валютой «в».
+      content.addEventListener('click', () => { to = c; toSel.value = c; store.setSetting('convTo', c); calc(); });
+      listWrap.appendChild(c === base ? content : swipeDeleteRow(content, async () => {
+        await setList(getList().filter((x) => x !== c));
         redraw();
       }));
     }
   };
 
-  const redraw = () => { fillOptions(fromSel, savedFrom); fillOptions(toSel, savedTo); drawRates(); calc(); };
+  const showStatus = () => {
+    const ts = store.getState().settings.ratesUpdatedAt;
+    status.textContent = ts ? t('rates_time', { time: new Date(ts).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : '';
+  };
+  const redraw = () => { fillOptions(fromSel, from); fillOptions(toSel, to); drawList(); calc(); showStatus(); };
+
+  fromSel.addEventListener('change', () => { from = fromSel.value; store.setSetting('convFrom', from); drawList(); calc(); });
+  toSel.addEventListener('change', () => { to = toSel.value; store.setSetting('convTo', to); calc(); });
+  const swapBtn = el('button.conv-swap', {
+    type: 'button', 'aria-label': t('swap_currencies'), text: '⇄',
+    onClick: () => {
+      [from, to] = [to, from];
+      fromSel.value = from; toSel.value = to;
+      store.setSetting('convFrom', from); store.setSetting('convTo', to);
+      drawList(); calc();
+    },
+  });
 
   // Добавление валюты — выбор из ещё не добавленных.
   const openAdd = () => {
-    const remaining = codes.filter((c) => c !== base && !getList().includes(c));
+    const have = uniq([base, ...getList()]);
+    const remaining = codes.filter((c) => !have.includes(c));
     if (!remaining.length) { toast('—'); return; }
     const listEl = el('.trx-group');
     for (const c of remaining) {
       listEl.appendChild(el('button.conv-add-row', {
         type: 'button',
-        onClick: async () => { await setList([...getList(), c]); redraw(); pickerModal.close(); },
+        onClick: async () => {
+          await setList([...getList(), c]); pickerModal.close();
+          if (await ensureRate(c)) redraw(); else redraw();
+        },
       }, [
         el('span.conv-flag', { text: currencyFlag(c) }),
-        el('span', { text: `${c} · ${CURRENCIES[c].symbol} — ${CURRENCIES[c].name || ''}`.trim() }),
+        el('span', { text: `${c} · ${sym(c)} — ${CURRENCIES[c].name || ''}`.trim() }),
       ]));
     }
     const pickerModal = sheet(t('add_currency'), el('.form', {}, [listEl]));
   };
   const addBtn = el('button.btn-upload', { type: 'button', text: '＋ ' + t('add_currency'), onClick: openAdd });
 
-  const updateBtn = el('button.btn-upload', {
-    type: 'button', text: '🔄 ' + t('update_rates'),
-    onClick: () => fetchRates(base, () => { drawRates(); calc(); toast(t('rates_updated')); }, () => toast(t('rates_error'))),
-  });
+  const refresh = async (force) => {
+    status.textContent = t('rates_loading');
+    const ok = await updateRates({ force });
+    redraw();
+    if (force) toast(ok ? t('rates_updated') : t('rates_error'));
+    else if (!ok) status.textContent = t('rates_error');
+  };
+  const updateBtn = el('button.btn-upload', { type: 'button', text: '🔄 ' + t('update_rates'), onClick: () => refresh(true) });
 
   body.append(
     field(t('amount'), amountInput).row,
     el('.conv-pair', {}, [fromSel, swapBtn, toSel]),
     result,
-    el('.group-caption', { text: t('base_currency') }),
-    ratesWrap,
+    el('.group-caption', { text: t('conv_other') }),
+    listWrap,
     addBtn,
     updateBtn,
+    status,
   );
   redraw();
   sheet(t('converter'), body, { full: true });
+  // Курсы обновляются автоматически, если устарели.
+  refresh(false);
 }
 
 // ---- Тема ----

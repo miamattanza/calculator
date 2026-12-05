@@ -258,6 +258,8 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
   width: 44px; height: 44px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
   font-size: 30px; font-weight: 300; line-height: 1;
+  /* Глиф «+» визуально сидел низковато — приподнят на ~1.5px (padding-bottom 3px). */
+  box-sizing: border-box; padding: 0 0 3px;
   background: var(--fill); color: var(--accent);
   transition: transform .18s ease, background .1s;
 }
@@ -301,6 +303,8 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 .mini-hist { margin-top: 18px; }
 .mini-hist-head { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 8px; }
 .mini-hist-head span { font-size: 15px; font-weight: 600; color: var(--text-2); }
+/* Итог месяца — тем же цветом, что «История»; правый край — по колонке сумм. */
+.mini-hist-head .mini-hist-total { margin-inline-end: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mini-more { display: block; width: 100%; text-align: center; color: var(--accent); font-size: 14px; font-weight: 600; padding: 12px 0 4px; }
 .mini-empty { text-align: center; color: var(--text-3); padding: 16px; font-size: 15px; }
 
@@ -1077,6 +1081,16 @@ body.reordering .cat-viewport {
 .conv-rate-cur { flex: 0 0 auto; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
 /* Флаг валюты в списках конвертера. */
 .conv-flag { font-size: 18px; line-height: 1; flex: 0 0 auto; }
+/* Строка списка конвертера: флаг · код + курс (мелко, тап — правка) · сумма. */
+.conv-row { display: flex; align-items: center; gap: 12px; padding: 9px 14px; min-height: 52px; box-sizing: border-box; background: var(--card); cursor: pointer; }
+.conv-list > .conv-row, .conv-list > * { border-bottom: 0.5px solid var(--sep); }
+.conv-list > :last-child { border-bottom: none; }
+.conv-row:active { background: var(--fill); }
+.conv-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.conv-code { font-size: 15px; font-weight: 600; }
+.conv-rate-btn { font-size: 12px; color: var(--text-3); padding: 0; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.conv-val { flex: 0 1 auto; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+.conv-status { text-align: center; font-size: 12px; color: var(--text-3); margin-top: 4px; min-height: 16px; }
 .conv-rate-input { flex: 1; min-width: 0; text-align: end; background: var(--fill); border: none; border-radius: 8px; padding: 8px 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
 .conv-add-row { display: flex; align-items: center; gap: 8px; width: 100%; text-align: start; padding: 13px 14px; font-size: 15px; background: var(--card); }
 .trx-group > .conv-add-row { border-bottom: 0.5px solid var(--sep); }

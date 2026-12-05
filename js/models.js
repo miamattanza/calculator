@@ -1,6 +1,6 @@
 // models.js — фабрики сущностей и данные по умолчанию.
 
-export const APP_VERSION = '1.95';
+export const APP_VERSION = '1.96';
 
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -126,6 +126,7 @@ export const DEFAULT_SETTINGS = {
   budgetDetailed: false,// детализировать лимиты по категориям
   budgetMutedMonth: '', // месяц (YYYY-MM), в котором уведомление о лимите отключено
   rates: {},            // курсы валют к основной: 1 <code> = rates[code] базовой
+  ratesUpdatedAt: 0,    // когда курсы последний раз загружены онлайн (мс)
   convCurrencies: null, // список валют конвертера (null = все по умолчанию)
   lastBackupAt: 0,      // время последней резервной копии (Экспорт)
   backupSnoozeUntil: 0, // до какого времени отложено напоминание о копии

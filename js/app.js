@@ -12,6 +12,7 @@ import { renderPlanning } from './views/planning.js';
 import { renderBudgets } from './views/budgets.js';
 import { renderSettings, applyTheme, applyBackground, exportJSON } from './views/settings.js';
 import { maybeOnboard } from './onboarding.js';
+import { updateRates } from './rates.js';
 
 // Иконка «Настройки» — та же схематичная шестерёнка, что и в шапке (см. index.html),
 // чтобы в меню и на главном экране значок совпадал.
@@ -200,6 +201,12 @@ async function main() {
   }
 
   rerenderAll();
+  // Курсы валют: чиним операции с заведомо неверным курсом и обновляем курсы
+  // онлайн, если они устарели (тихо, в фоне; повторно — при возврате в приложение).
+  store.repairRates();
+  updateRates();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updateRates(); });
+  window.addEventListener('online', () => updateRates());
   // Повторный расчёт после первой раскладки — геометрия экрана к этому моменту
   // окончательная (важно для корректного числа строк на реальных устройствах).
   requestAnimationFrame(() => { if (activeSection === 'home') renderSection(); });
