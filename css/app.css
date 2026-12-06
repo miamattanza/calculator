@@ -242,21 +242,33 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
   display: flex; justify-content: center; align-items: center; gap: 0.22em; line-height: 1.2;
 }
 .entry-num { line-height: 1.2; }
-/* Барабан валюты: окошко в одну строку, внутри — вертикальная лента символов. */
+/* Барабан валюты — единое колёсико в «корпусе»: постоянный размер (ширина — по
+   самой широкой валюте списка, задаётся из JS), утопленное окно с полупрозрачной
+   внутренней тенью, затенение сверху/снизу (цилиндр) и заметные стрелки ˄ ˅. */
 .cur-drum-box { position: relative; display: inline-flex; align-items: center; cursor: pointer;
-  border-radius: 0.24em; padding: 0 0.1em; margin: 0 -0.1em;
-  transition: background .25s ease; -webkit-user-select: none; user-select: none; touch-action: none; }
-.cur-drum { display: block; height: 1.2em; overflow: hidden; transition: width .25s ease; }
-.cur-drum-track { display: flex; flex-direction: column; align-items: flex-start; will-change: transform; }
-.cur-drum-item { display: block; height: 1.2em; line-height: 1.2em; white-space: nowrap; }
-/* Едва заметные «стрелки» сверху и снизу — подсказка, что символ прокручивается. */
+  -webkit-user-select: none; user-select: none; touch-action: none; }
+.cur-drum { position: relative; display: block; height: 1.2em; overflow: hidden; box-sizing: content-box; }
+.cur-drum-track { display: flex; flex-direction: column; align-items: center; will-change: transform; }
+.cur-drum-item { display: block; height: 1.2em; line-height: 1.2em; white-space: nowrap; text-align: center; }
+.cur-drum-box:not(.single) .cur-drum {
+  padding: 0 0.14em; border-radius: 0.22em;
+  background: color-mix(in srgb, currentColor 7%, var(--bg-elev, #fff));
+  box-shadow: inset 0 3px 5px rgba(0,0,0,.22), inset 0 -3px 5px rgba(0,0,0,.16),
+              inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent),
+              0 1px 0 rgba(255,255,255,.35);
+  transition: background .25s ease, box-shadow .25s ease; }
+/* Изгиб цилиндра: полупрозрачная тень у верхнего и нижнего края окна. */
+.cur-drum-box:not(.single) .cur-drum::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(to bottom, rgba(0,0,0,.20) 0%, rgba(0,0,0,0) 26%, rgba(0,0,0,0) 74%, rgba(0,0,0,.20) 100%); }
+/* Стрелки: шевроны над и под колёсиком; нижняя («крутить вниз») — заметнее. */
 .cur-drum-box:not(.single)::before, .cur-drum-box:not(.single)::after {
-  content: ''; position: absolute; left: 50%; width: 0; height: 0; transform: translateX(-50%);
-  border-left: 4px solid transparent; border-right: 4px solid transparent; opacity: 0.35; }
-.cur-drum-box:not(.single)::before { top: -3px; border-bottom: 4px solid currentColor; }
-.cur-drum-box:not(.single)::after { bottom: -3px; border-top: 4px solid currentColor; }
-/* Выбрана не текущая валюта — «таблетка», чтобы не забыть, что запись в другой валюте. */
-.cur-drum-box.alt { background: color-mix(in srgb, currentColor 14%, transparent); }
+  content: ''; position: absolute; left: 50%; width: 8px; height: 8px; pointer-events: none;
+  border-right: 2.8px solid currentColor; border-bottom: 2.8px solid currentColor; border-radius: 0 0 2px 0; }
+.cur-drum-box:not(.single)::before { top: -10px; transform: translateX(-50%) rotate(-135deg); opacity: .6; }
+.cur-drum-box:not(.single)::after { bottom: -11px; transform: translateX(-50%) rotate(45deg); opacity: 1; }
+/* Выбрана не текущая валюта — окно подкрашено, чтобы не забыть, что запись в другой валюте. */
+.cur-drum-box.alt .cur-drum { background: color-mix(in srgb, currentColor 20%, var(--bg-elev, #fff)); }
 /* «Схлопывание» при долгом нажатии «⌫» (быстрая очистка). */
 .entry-amount.collapsing { transition: transform .18s ease, opacity .18s ease; transform: scaleX(0.06); opacity: 0.25; transform-origin: center; }
 /* «Лента» слагаемых кнопки «+» — чуть выше цифр. */

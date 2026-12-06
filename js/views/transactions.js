@@ -215,7 +215,8 @@ function buildCurrencyDrum(list, selected, onChange) {
     if (!items.length) return;
     track.style.transition = anim ? 'transform .34s cubic-bezier(.34,1.4,.5,1)' : 'none';
     track.style.transform = `translateY(${-idx * H() + dragPx}px)`;
-    const w = items[idx].offsetWidth;
+    // Ширина постоянная — по самой широкой валюте списка («Rp» и «₽» одинаково).
+    const w = Math.max(...items.map((i) => i.scrollWidth || i.offsetWidth || 0));
     if (w) wrap.style.width = w + 'px';
     box.classList.toggle('alt', idx !== 0);
   };
