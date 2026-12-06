@@ -484,7 +484,7 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 
 /* ---- Легенда ---- */
 .legend { display: flex; flex-direction: column; gap: 2px; }
-.legend-row { display: flex; align-items: center; gap: 8px; padding: 7px 2px; border-bottom: 0.5px solid var(--sep); font-size: 15px; }
+.legend-row { display: flex; align-items: center; gap: 8px; padding: 3px 2px; border-bottom: 0.5px solid var(--sep); font-size: 15px; }
 .legend-row:last-child { border-bottom: none; }
 .legend-dot { width: 12px; height: 12px; border-radius: 4px; flex-shrink: 0; background: var(--text-3); }
 .legend-dot.income { background: var(--green); }

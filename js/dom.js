@@ -24,7 +24,14 @@ export function el(tag, attrs = {}, children = []) {
     else if (k === 'text') node.textContent = v;
     else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
     else if (k === 'dataset') Object.assign(node.dataset, v);
-    else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v);
+    else if (k === 'style' && typeof v === 'object') {
+      // CSS-переменные (--chip и т.п.) задаются только через setProperty:
+      // Object.assign их молча игнорировал (цвета категорий не применялись).
+      for (const [sk, sv] of Object.entries(v)) {
+        if (sv == null) continue;
+        if (sk.startsWith('--')) node.style.setProperty(sk, String(sv)); else node.style[sk] = sv;
+      }
+    }
     else node.setAttribute(k, v === true ? '' : v);
   }
   const kids = Array.isArray(children) ? children : [children];
