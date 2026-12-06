@@ -1068,7 +1068,11 @@ body.reordering .cat-viewport {
 .range { width: 100%; accent-color: var(--accent); height: 28px; }
 
 /* ---- Сигнал лимита в шапке ---- */
-#budget-ring { display: flex; align-items: center; justify-content: center; margin-inline-start: 0; margin-inline-end: 8px; padding: 0; background: none; width: 28px; height: 28px; }
+#budget-ring { display: flex; align-items: center; justify-content: center; margin-inline-start: 0; margin-inline-end: 8px; padding: 0; background: none; width: 28px; height: 28px; position: relative; cursor: pointer; }
+/* Лимит не задан: серый пунктирный кружок с «+» и подписью «Лимит» под ним. */
+.budget-ring-cap { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 1px;
+  font-size: 9px; line-height: 1; font-weight: 600; color: var(--text-3); white-space: nowrap; pointer-events: none; }
+#budget-ring.no-limit:active .budget-ring-svg { transform: scale(0.9); }
 .budget-ring-svg.over { animation: ringPulse 1s ease-in-out infinite; }
 @keyframes ringPulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.86); } }
 /* Отключённое уведомление: «заморожённый» индикатор — приглушён, без пульса. */

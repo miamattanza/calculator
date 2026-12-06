@@ -440,10 +440,17 @@ function budgetRingSvg(ratio, muted) {
   const NS = 'http://www.w3.org/2000/svg';
   const size = 26, sw = 3.5, r = (size - sw) / 2, cx = size / 2, c = 2 * Math.PI * r;
   const clamped = Math.max(0, Math.min(1, ratio));
+  // Цвет плавно «краснеет» по мере приближения к лимиту: спокойный зелёный →
+  // жёлтый → оранжевый → красный (90%) → бордовый при превышении (мигает).
   let color = 'var(--text-3)';
   if (muted) color = 'var(--text-3)';
-  // Цвета из палитры: перерасход — тёмный вариант красного S04, 80% — предупреждение S03.
-  else if (ratio >= 1) color = '#8E2224'; else if (ratio >= 0.9) color = 'var(--red)'; else if (ratio >= 0.8) color = 'var(--warning)';
+  else if (ratio >= 1) color = '#8E2224';
+  else {
+    const k = Math.min(1, clamped / 0.9);              // 0 … 1 к 90% лимита
+    const hue = Math.round(140 * (1 - k));             // 140 (зелёный) → 0 (красный)
+    const sat = Math.round(42 + 38 * k);               // ярче по мере приближения
+    color = `hsl(${hue} ${sat}% 44%)`;
+  }
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', `0 0 ${size} ${size}`); svg.setAttribute('width', size); svg.setAttribute('height', size);
   svg.setAttribute('class', 'budget-ring-svg' + (muted ? ' muted' : (ratio >= 1 ? ' over' : '')));
@@ -465,6 +472,18 @@ function budgetRingSvg(ratio, muted) {
     line.setAttribute('stroke', 'var(--text-2)'); line.setAttribute('stroke-width', 2.2); line.setAttribute('stroke-linecap', 'round');
     svg.appendChild(line);
   }
+  return svg;
+}
+
+// Кружок без лимита: серый пунктир с «+» внутри — видно, что функция есть и на
+// него можно нажать, чтобы задать лимит.
+function budgetRingEmptySvg() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 26 26'); svg.setAttribute('width', 26); svg.setAttribute('height', 26);
+  svg.setAttribute('class', 'budget-ring-svg ring-nolimit');
+  svg.innerHTML = '<circle cx="13" cy="13" r="11.25" fill="none" stroke="var(--text-3)" stroke-width="2" stroke-dasharray="3.2 2.6"/>' +
+    '<path d="M13 8.5v9M8.5 13h9" stroke="var(--text-3)" stroke-width="2.2" stroke-linecap="round"/>';
   return svg;
 }
 
@@ -607,16 +626,16 @@ export function renderHome(root) {
   if (ringHost) {
     clear(ringHost);
     const bs = store.budgetOverallStatus();
-    if (bs.has) {
-      // Индикатор показываем всегда (если задан лимит). При отключённом
-      // уведомлении он остаётся на месте, но «заморожен» (см. budgetRingSvg).
-      ringHost.style.display = '';
-      ringHost.appendChild(budgetRingSvg(bs.ratio, bs.muted));
-      ringHost.onclick = () => document.dispatchEvent(new CustomEvent('go-section', { detail: 'budgets' }));
-    } else {
-      ringHost.style.display = 'none';
-      ringHost.onclick = null;
-    }
+    // Кружок на главном экране всегда: без лимита — серый с «+» и подписью
+    // «Лимит» (тап → «Бюджеты», где лимит задаётся); с лимитом — цветной.
+    // При отключённом уведомлении он «заморожен» (см. budgetRingSvg).
+    ringHost.style.display = '';
+    ringHost.classList.toggle('no-limit', !bs.has);
+    ringHost.setAttribute('aria-label', bs.has ? t('tab_budgets') : t('set_limit'));
+    ringHost.title = bs.has ? t('tab_budgets') : t('set_limit');
+    ringHost.appendChild(bs.has ? budgetRingSvg(bs.ratio, bs.muted) : budgetRingEmptySvg());
+    if (!bs.has) ringHost.appendChild(el('span.budget-ring-cap', { text: t('limit_short') }));
+    ringHost.onclick = () => document.dispatchEvent(new CustomEvent('go-section', { detail: 'budgets' }));
   }
   } // /suppressHeader
 
