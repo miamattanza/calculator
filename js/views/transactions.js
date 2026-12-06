@@ -559,15 +559,19 @@ function flashSaved(rect) {
 
 // Вычисление «ленты» калькулятора с учётом приоритета умножения над сложением.
 // parts: [{v, op}], tail — текущее набираемое число (последний операнд).
+// tail — набираемое число; null — его нет (оператор «висит» в конце и игнорируется:
+// «2 ×» = 2, а не 2 × 0). Результат округляется до копеек (0.1 + 0.2 = 0.3).
 function evalTape(parts, tail) {
-  const values = parts.map((p) => p.v).concat(tail);
-  const ops = parts.map((p) => p.op);
+  const hasTail = tail != null;
+  const values = parts.map((p) => p.v).concat(hasTail ? [tail] : []);
+  const ops = parts.map((p) => p.op).slice(0, hasTail ? parts.length : Math.max(0, parts.length - 1));
+  if (!values.length) return 0;
   const nums = [values[0]];
   for (let i = 0; i < ops.length; i++) {
     if (ops[i] === '×') nums[nums.length - 1] *= values[i + 1];
     else nums.push(values[i + 1]);
   }
-  return nums.reduce((a, b) => a + b, 0);
+  return Math.round(nums.reduce((a, b) => a + b, 0) * 100) / 100;
 }
 
 export function renderHome(root) {
@@ -636,24 +640,31 @@ export function renderHome(root) {
   amountEl.append(numEl, drum.el);
   const decSep = () => (1.1).toLocaleString(locale()).replace(/[0-9]/g, '') || '.';
   const fmtNum = (n) => n.toLocaleString(locale(), { maximumFractionDigits: 2 });
+  // Строка выражения: как только есть оператор, показывает всё выражение вживую,
+  // включая набираемое число и итог: «2 + 3 = 5».
   const renderTape = () => {
     if (sumParts.length) {
-      tapeEl.textContent = sumParts.map((p) => `${fmtNum(p.v)} ${p.op}`).join(' ');
+      const expr = sumParts.map((p) => `${fmtNum(p.v)} ${p.op}`).join(' ');
+      const tail = entryDigits ? ' ' + dispOf(entryDigits) : '';
+      const total = entryDigits && parseFloat(entryDigits) > 0 ? ' = ' + fmtNum(evalTape(sumParts, parseFloat(entryDigits))) : '';
+      const full = expr + tail + total;
+      // Длинное выражение: видимым остаётся конец (набираемое число и итог).
+      tapeEl.textContent = full.length > 36 ? '…' + full.slice(-35) : full;
       tapeEl.classList.add('show');
     } else {
       tapeEl.textContent = '';
       tapeEl.classList.remove('show');
     }
   };
+  // Число так, как его набирают: разряды + десятичный разделитель (в т.ч. «2,»).
+  const dispOf = (digits) => {
+    if (!digits) return '0';
+    const [ip, fp] = digits.split('.');
+    const s = (parseInt(ip || '0', 10) || 0).toLocaleString(locale());
+    return digits.indexOf('.') >= 0 ? s + decSep() + (fp || '') : s;
+  };
   const renderAmount = () => {
-    let disp;
-    if (!entryDigits) {
-      disp = '0';
-    } else {
-      const [ip, fp] = entryDigits.split('.');
-      const s = (parseInt(ip || '0', 10) || 0).toLocaleString(locale());
-      disp = entryDigits.indexOf('.') >= 0 ? s + decSep() + (fp || '') : s;
-    }
+    const disp = dispOf(entryDigits);
     const full = disp + ' ' + symOf(entryCur());
     numEl.textContent = disp;
     // Подгоняем размер, чтобы длинные суммы (до 8 цифр) не переносились и знак
@@ -697,10 +708,16 @@ export function renderHome(root) {
     entryDigits = '';
     renderAmount();
   };
-  // Backspace: сперва стираем цифры текущего числа, затем — последнее слагаемое.
+  // Backspace: одно нажатие — один последний элемент. Сперва цифры набираемого
+  // числа; если оно пустое — только оператор, а предыдущее число снова становится
+  // набираемым (его можно дальше стирать по цифре или дописать).
   const del = () => {
     if (entryDigits) entryDigits = entryDigits.slice(0, -1);
-    else if (sumParts.length) sumParts.pop();
+    else if (sumParts.length) {
+      const last = sumParts.pop();
+      entryDigits = String(last.v);
+      opMode = last.op; applyOpMode();
+    }
     renderAmount();
   };
   // Долгое нажатие «⌫» — быстро очистить всё «схлопыванием» (без резкого сброса).
@@ -710,6 +727,7 @@ export function renderHome(root) {
     if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
     setTimeout(() => {
       entryDigits = ''; sumParts = []; opMode = '+';
+      applyOpMode();   // кнопка тоже возвращается к «+» (раньше оставалась «×»)
       renderAmount();
       amountEl.classList.remove('collapsing');
     }, 180);
@@ -746,7 +764,7 @@ export function renderHome(root) {
   keypad.appendChild(delKey);
 
   const commit = async (categoryId) => {
-    const tail = entryDigits ? (parseFloat(entryDigits) || 0) : 0;
+    const tail = entryDigits ? (parseFloat(entryDigits) || 0) : null;
     const v = evalTape(sumParts, tail);   // «лента» с учётом × перед +
     if (v <= 0) { amountEl.classList.add('shake'); setTimeout(() => amountEl.classList.remove('shake'), 400); return false; }
     entryDigits = ''; sumParts = []; opMode = '+';
@@ -1069,14 +1087,21 @@ export function renderHome(root) {
 
   // Кнопка «+» над «3» (по умолчанию, для правшей) либо над «1» (настройка).
   const plusLeft = !!store.getState().settings.sumPlusLeft;
-  const plusBtn = el('button.entry-plus', { type: 'button', 'aria-label': '+', text: '+', class: plusLeft ? 'left' : 'right' });
+  const plusBtn = el('button.entry-plus', { type: 'button', 'aria-label': '+', class: plusLeft ? 'left' : 'right', html:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>' });
   // Короткий тап — применить текущий оператор; долгое нажатие — переключить
   // «+» ⇄ «×» (визуально знак «+» поворачивается на 45° и становится «×»).
   const applyOpMode = () => {
     plusBtn.classList.toggle('is-mul', opMode === '×');
     plusBtn.setAttribute('aria-label', opMode === '×' ? '×' : '+');
   };
-  attachHold(plusBtn, pressOp, () => { opMode = opMode === '×' ? '+' : '×'; applyOpMode(); });
+  attachHold(plusBtn, pressOp, () => {
+    opMode = opMode === '×' ? '+' : '×';
+    // Оператор уже «висит» в конце («2 +», число ещё не набрано) — меняем именно
+    // его, иначе «2 +» → долгое нажатие «×» → «3» считалось бы как 2 + 3.
+    if (!entryDigits && sumParts.length) sumParts[sumParts.length - 1].op = opMode;
+    applyOpMode(); renderAmount();
+  });
   applyOpMode();
   const amountRow = el('.entry-amount-row', {}, [amountEl, plusBtn]);
   pager.append(el('.entry-block', {}, [tapeEl, amountRow, keypad]), catPager);
