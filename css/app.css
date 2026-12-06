@@ -1129,3 +1129,18 @@ input[type="date"].select, input[type="date"].row-control { -webkit-appearance: 
 .backup-btn.primary { background: var(--accent); color: #fff; }
 
 body.modal-open { overflow: hidden; }
+
+/* ---- Прогноз: экран ожидания (до 30 дней / без дохода или расходов) ---- */
+.fc-wait { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 20px 18px; }
+.fc-wait-title { font-size: 17px; font-weight: 700; color: var(--text); }
+.fc-ring-wrap { position: relative; width: 150px; height: 150px; margin: 4px 0; }
+.fc-ring { width: 100%; height: 100%; }
+.fc-ring-bg { fill: none; stroke: var(--fill); stroke-width: 10; }
+.fc-ring-fg { fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round; transition: stroke-dashoffset .6s ease; }
+.fc-ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.fc-left-num { font-size: 44px; font-weight: 800; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.fc-left-word { font-size: 13px; color: var(--text-2); margin-top: 4px; }
+.fc-day-of { font-size: 14px; font-weight: 600; color: var(--text-2); }
+.fc-msg { font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.fc-hint { font-size: 14px; line-height: 1.4; color: var(--text); background: var(--fill); border-radius: 12px; padding: 10px 12px; align-self: stretch; }
+.fc-hint.strong { font-weight: 600; }

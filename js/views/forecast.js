@@ -3,7 +3,7 @@
 // Дополнительно: оценка по средним тратам за 30 дней.
 
 import * as store from '../store.js';
-import { t } from '../i18n.js';
+import { t, getLang } from '../i18n.js';
 import { el, clear, sheet, field, segmented, toast, confirmDialog, catIcon } from '../dom.js';
 import { money, formatDate, dateISO, addDays, CURRENCIES } from '../format.js';
 
@@ -29,6 +29,15 @@ export function renderForecast(root) {
     presetBtn(t('period_month'), () => defaultTarget(), root),
     presetBtn('+90', () => addDays(dateISO(), 90), root),
   ]);
+
+  // Прогноз только при наличии тренда (≥30 дней, доход и расходы). Пока его нет —
+  // вместо сумм показываем понятный экран ожидания с обратным отсчётом.
+  const rd = store.forecastReadiness();
+  if (!rd.ready) {
+    root.appendChild(forecastWaitCard(rd));
+    renderPlannedList(root, base);
+    return;
+  }
 
   const card = el('.card', {}, [
     field(t('target_date'), dateInput).row,
@@ -58,8 +67,12 @@ export function renderForecast(root) {
     lineRow(t('trend'), (f.trendDelta >= 0 ? '+' : '−') + money(Math.abs(f.trendDelta), base), f.trendDelta >= 0 ? 'income' : 'expense'),
   ]);
   root.appendChild(breakdown);
+  renderPlannedList(root, base);
+}
 
-  // Список плановых платежей
+// Список плановых платежей (показывается и до готовности прогноза — это данные
+// пользователя, а не прогнозные суммы).
+function renderPlannedList(root, base) {
   const header = el('.list-header', {}, [
     el('.list-header-title', { text: t('planned_payments') }),
     el('button.list-add', { type: 'button', text: '+', onClick: () => openPlannedForm(null, root) }),
@@ -91,6 +104,55 @@ export function renderForecast(root) {
     }
     root.appendChild(list);
   }
+}
+
+// Склонение «день/дня/дней» (рус.): 1, 21 → день; 2–4, 22–24 → дня; иначе дней.
+export function daysWord(n) {
+  if (getLang() === 'ru') {
+    const m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return 'день';
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'дня';
+    return 'дней';
+  }
+  return n === 1 ? t('day_one') : t('day_many');
+}
+
+// Экран ожидания прогноза: кольцо «день N из 30», крупное «осталось N дней» и
+// объяснение, зачем ждать. Без первой записи — без счётчика. После 30 дней,
+// если не хватает дохода или расходов, — объяснение, чего не хватает.
+function forecastWaitCard(rd) {
+  const card = el('.card.fc-wait');
+  card.appendChild(el('.fc-wait-title', { text: t('fc_wait_title') }));
+  if (rd.first && rd.left > 0) {
+    const R = 52, C = 2 * Math.PI * R;
+    const frac = Math.min(1, rd.passed / store.FORECAST_DAYS);
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 120 120');
+    svg.setAttribute('class', 'fc-ring');
+    svg.innerHTML =
+      `<circle cx="60" cy="60" r="${R}" class="fc-ring-bg"/>` +
+      `<circle cx="60" cy="60" r="${R}" class="fc-ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}" transform="rotate(-90 60 60)"/>`;
+    card.appendChild(el('.fc-ring-wrap', {}, [
+      svg,
+      el('.fc-ring-center', {}, [
+        el('.fc-left-num', { text: String(rd.left) }),
+        el('.fc-left-word', { text: daysWord(rd.left) + ' ' + t('fc_left_label') }),
+      ]),
+    ]));
+    card.appendChild(el('.fc-day-of', { text: t('fc_day_of', { n: rd.passed }) }));
+    card.appendChild(el('.fc-msg', { text: t('fc_msg') }));
+    if (!rd.hasIncome) card.appendChild(el('.fc-hint', { text: t('fc_hint_income') }));
+  } else if (!rd.first) {
+    card.appendChild(el('.fc-msg', { text: t('fc_msg') }));
+    card.appendChild(el('.fc-hint', { text: t('fc_no_records') }));
+  } else {
+    // 30 дней прошло, но не хватает данных.
+    const key = !rd.hasIncome && !rd.hasExpense ? 'fc_need_both' : !rd.hasIncome ? 'fc_need_income' : 'fc_need_expense';
+    card.appendChild(el('.fc-hint.strong', { text: t(key) }));
+    card.appendChild(el('.fc-msg', { text: t('fc_msg') }));
+  }
+  return card;
 }
 
 function presetBtn(label, compute, root) {

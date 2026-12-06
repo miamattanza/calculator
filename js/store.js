@@ -129,11 +129,40 @@ export async function init() {
     await setSetting('theme', prefersDark ? 'dark' : 'light');
   }
 
+  // Дата первой записи (для прогноза): у уже работающих пользователей —
+  // самая ранняя по времени создания операция (кроме примера).
+  if (!state.settings.firstRecordAt) {
+    const own = state.transactions.filter((x) => !x.sample);
+    if (own.length) {
+      const first = Math.min(...own.map((x) => Number(x.createdAt) || Date.parse(x.date) || Date.now()));
+      await setSetting('firstRecordAt', dateISO(new Date(first)));
+    }
+  }
+
   setLang(state.settings.language);
   emit();
 }
 
 export function getState() { return state; }
+
+// ---- Готовность прогноза ---------------------------------------------------
+// Прогноз честен только при наличии тренда: нужны ≥30 дней с ПЕРВОЙ записи
+// (дата сохраняется один раз и не меняется при удалении записей), хотя бы один
+// доход и расходы. Возвращает состояние для экрана «Прогноз».
+export const FORECAST_DAYS = 30;
+export function forecastReadiness() {
+  const first = state.settings.firstRecordAt || null;
+  const own = state.transactions.filter((x) => !x.sample);
+  const hasIncome = own.some((x) => x.type === 'income');
+  const hasExpense = own.some((x) => x.type === 'expense');
+  let passed = 0;
+  if (first) {
+    const a = new Date(first + 'T00:00:00'), b = new Date(dateISO() + 'T00:00:00');
+    passed = Math.max(0, Math.round((b - a) / 86400000));
+  }
+  const left = Math.max(0, FORECAST_DAYS - passed);
+  return { first, passed, left, hasIncome, hasExpense, ready: !!first && left === 0 && hasIncome && hasExpense };
+}
 
 // ---- Настройки -----------------------------------------------------------
 
@@ -372,6 +401,11 @@ export async function saveTransaction(data) {
         rate: data.rate != null ? Number(data.rate) : existing.rate }
     : makeTransaction(data);
   await db.put('transactions', trx);
+  // Первая собственная запись — запоминаем дату один раз (отсчёт для прогноза).
+  if (!existing && !trx.sample && !state.settings.firstRecordAt) {
+    state.settings.firstRecordAt = dateISO();
+    await db.put('settings', { key: 'firstRecordAt', value: state.settings.firstRecordAt });
+  }
   const idx = state.transactions.findIndex((t) => t.id === trx.id);
   if (idx >= 0) state.transactions[idx] = trx; else state.transactions.push(trx);
   emit();
