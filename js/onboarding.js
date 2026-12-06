@@ -19,6 +19,9 @@ const STEPS = [
   { key: 'budget',   target: '#budget-ring',           shape: 'circle', zone: 'top'  },
   { key: 'settings', target: '#settings-btn',          shape: 'rect',   zone: 'top'  },
   { key: 'amount',   target: '.entry-amount',          shape: 'rect',   zone: 'entry' },
+  // Колёсико валюты: палец ведёт вверх — барабан реально прокручивается к
+  // следующей валюте (и возвращается). Шаг — только если на колёсике ≥2 валют.
+  { key: 'wheel',    target: '.cur-drum-box:not(.single)', shape: 'rect', zone: 'entry', swipeDemo: true, drumSwipe: true, vertical: true, demoDirs: [-1] },
   { key: 'plus',     target: '.entry-plus',            shape: 'circle', zone: 'entry' },
   { key: 'keypad',   target: '.entry-keypad',          shape: 'rect',   zone: 'keys' },
   { key: 'dot',      target: '.key-dot',               shape: 'rect',   zone: 'keys' },
@@ -171,6 +174,8 @@ function runTour() {
     ['.home-pager', '.cat-track'].forEach((s) => { const n = document.querySelector(s); if (n && n.style.transform) { n.style.transition = ''; n.style.transform = ''; } });
     const row = document.querySelector('.mini-hist .swipe-wrap');
     if (row && row.__swipeDemo) row.__swipeDemo.reset();
+    const drum = document.querySelector('.cur-drum-box');
+    if (drum && drum.__swipeDemo) drum.__swipeDemo.reset();
   };
   const stopDemo = () => {
     cancelAnimationFrame(demoRaf); clearTimeout(demoTimer); demoRaf = 0; demoTimer = 0;
@@ -209,6 +214,7 @@ function runTour() {
   const playSwipe = (dir, done) => {
     if (!active || !curStep || !curStep.swipeDemo || !ringApplied) { done && done(); return; }
     const rb = ringApplied, cy = rb.t + rb.h / 2;
+    if (curStep.vertical) { playVertical(dir, done); return; }
     const row = curStep.rowSwipe ? document.querySelector(curStep.target) : null;
     const moveEl = !row ? document.querySelector(curStep.moveSel) : null;
     let dist;
@@ -237,6 +243,38 @@ function runTour() {
         if (row && row.__swipeDemo) row.__swipeDemo.reset();
         else if (moveEl) { moveEl.style.transition = 'transform .32s ease'; moveEl.style.transform = 'translateX(0)'; }
         swipeMoveEl = null; swipeRow = null; swipeOff = 0;
+        swipeDot.classList.add('fade');
+        demoTimer = setTimeout(() => { swipeDot.classList.remove('fade'); done && done(); }, 380);
+      }, HOLD);
+    };
+    demoRaf = requestAnimationFrame(frame);
+  };
+
+  // Вертикальный жест (колёсико валюты): «палец» у правого края рамки едет вверх,
+  // барабан синхронно прокручивается на одну валюту, затем откатывается назад.
+  const playVertical = (dir, done) => {
+    const rb = ringApplied;
+    const drum = document.querySelector(curStep.target);
+    const api = drum && drum.__swipeDemo;
+    const h = api ? api.height() : rb.h * 0.6;
+    const x = rb.l + rb.w - 2;
+    const startY = rb.t + rb.h - 6, endY = startY + dir * Math.max(34, rb.h - 12);
+    swipeHint.style.display = ''; swipeDot.classList.remove('fade');
+    swipeArrowLine.setAttribute('d', `M ${x} ${startY} L ${x} ${endY}`);
+    const setDot = (y) => { swipeDot.style.left = x + 'px'; swipeDot.style.top = y + 'px'; };
+    setDot(startY);
+    const DUR = 720, HOLD = 600, t0 = performance.now();
+    const frame = (now) => {
+      if (!active) return;
+      const p = Math.min(1, (now - t0) / DUR), e = easeIO(p);
+      setDot(startY + (endY - startY) * e);
+      const off = dir * h * e;
+      if (api) api.move(off);
+      swipeMoveEl = null; swipeRow = drum; swipeOff = off;
+      if (p < 1) { demoRaf = requestAnimationFrame(frame); return; }
+      demoTimer = setTimeout(() => {
+        if (api) api.reset();
+        swipeRow = null; swipeOff = 0;
         swipeDot.classList.add('fade');
         demoTimer = setTimeout(() => { swipeDot.classList.remove('fade'); done && done(); }, 380);
       }, HOLD);

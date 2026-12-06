@@ -221,6 +221,12 @@ function buildCurrencyDrum(list, selected, onChange) {
     box.classList.toggle('alt', idx !== 0);
   };
   requestAnimationFrame(() => layout(false));
+  // Демо-хук для обучения: прокрутить барабан на off px (без смены валюты) и вернуть.
+  box.__swipeDemo = {
+    move: (off) => layout(false, Math.max(-H(), Math.min(H(), off))),
+    reset: () => layout(true),
+    height: () => H(),
+  };
   const set = (n) => {
     idx = ((n % list.length) + list.length) % list.length;
     layout(true);
