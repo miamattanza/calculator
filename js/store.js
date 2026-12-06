@@ -63,6 +63,7 @@ export async function init() {
       const sample = seeded.find((c) => c.type === 'expense' && c.key === 'other');
       if (sample) {
         const trx = makeTransaction({ type: 'expense', amount: 8, currency: state.settings.baseCurrency || 'RUB', rate: 1, categoryId: sample.id, date: dateISO(), note: t('sample_note') });
+        trx.sample = true;   // пример-операция (не считается «вашими» данными)
         await db.bulkPut('transactions', [trx]);
         state.transactions.push(trx);
       }
@@ -177,8 +178,14 @@ export function convertFromBase(baseValue, cur) {
 //  • валюта операции = основной → курс обязан быть 1;
 //  • валюта операции ≠ основной, а курс отсутствует или ровно 1 (так бывало, если
 //    курс был неизвестен при записи/смене основной валюты) — суммы считались 1:1
-//    (100 000 сумов = 100 000 ₽). Берём известный курс к основной.
+//    (100 000 сумов = 100 000 ₽). Берём известный курс к основной;
+//  • курс «от другой основной валюты» (основную сменили без пересчёта: у доллара
+//    остался курс 92 — от рубля, а основная уже рупия). Такой курс отличается от
+//    сегодняшнего в десятки раз; обычное движение курса за годы — в разы, поэтому
+//    расхождение больше чем в 10 раз считаем ошибкой и берём сегодняшний курс.
+//    Правильные снимки «по курсу дня покупки» не трогаются.
 // Возвращает число исправленных записей.
+const RATE_MISMATCH = 10;
 export async function repairRates() {
   const base = state.settings.baseCurrency;
   let fixed = 0;
@@ -186,7 +193,13 @@ export async function repairRates() {
     const r = Number(item.rate);
     let next = null;
     if (!item.currency || item.currency === base) { if (r !== 1) next = 1; }
-    else if (!(r > 0) || r === 1) { const known = rateToBase(item.currency); if (known && known !== 1) next = known; }
+    else {
+      const known = rateToBase(item.currency);
+      if (known && known !== 1) {
+        if (!(r > 0) || r === 1) next = known;
+        else if (r / known > RATE_MISMATCH || known / r > RATE_MISMATCH) next = known;
+      }
+    }
     if (next != null) { item.rate = next; await db.put(store, item); fixed++; }
   };
   for (const t of state.transactions) await fix('transactions', t);
@@ -220,13 +233,18 @@ export async function changeBaseCurrency(newBase) {
   }
   state.settings.baseCurrency = newBase;
   await db.put('settings', { key: 'baseCurrency', value: newBase });
-  // Текущая валюта, если она «следовала» за основной (не задана или совпадала
-  // со старой основной), теперь следует за новой — иначе на главном экране
-  // осталась бы прежняя валюта.
+  // Текущая валюта (в ней вводятся новые операции) при смене основной НЕ
+  // меняется: тратили в рупиях — продолжаете вводить в рупиях, а считается и
+  // сводится всё в новой основной. Если текущая не была задана (следовала за
+  // основной), фиксируем её как прежнюю основную — но только если уже есть
+  // ваши операции; при первой настройке (данных ещё нет) текущая следует за
+  // новой основной. Без курса (K) — тоже за основной.
   const cur = state.settings.currentCurrency;
+  const hasData = state.transactions.some((x) => !x.sample);
   if (!cur || cur === oldBase) {
-    state.settings.currentCurrency = newBase;
-    await db.put('settings', { key: 'currentCurrency', value: newBase });
+    const keep = K && hasData ? oldBase : newBase;
+    state.settings.currentCurrency = keep;
+    await db.put('settings', { key: 'currentCurrency', value: keep });
   }
   emit();
 }
