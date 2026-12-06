@@ -18,9 +18,12 @@ export function renderBudgets(root) {
 
   // Переключатель детализации.
   const detailToggle = toggle(detailed, async (v) => { await store.setSetting('budgetDetailed', v); });
+  const sym = (CURRENCIES[base] && CURRENCIES[base].symbol) || base;
   root.appendChild(el('.settings-group', {}, [
     el('.setting-row', {}, [el('.setting-label', { text: t('budget_detail') }), detailToggle]),
   ]));
+  // Пояснение: к чему приведёт включение детализации (с примером).
+  root.appendChild(el('.setting-hint.budget-hint', { text: t('budget_detail_hint', { cur: sym }) }));
 
   if (!detailed) {
     renderTotal(root, base);
@@ -64,6 +67,9 @@ function renderTotal(root, base) {
     ]),
   ]);
   root.appendChild(card);
+  // Что такое общий лимит и как работает кружок на главном экране.
+  const sym = (CURRENCIES[base] && CURRENCIES[base].symbol) || base;
+  root.appendChild(el('.setting-hint.budget-hint', { text: t('budget_total_hint', { cur: sym }) }));
 
   if (over) {
     root.appendChild(el('.budget-alert', { text: `⚠️ ${t('budget_over')} · ${money(spent - total, base)}` }));
@@ -79,6 +85,7 @@ function openTotalLimitForm() {
   });
   input.addEventListener('input', () => { input.value = input.value.replace(/[^\d]/g, ''); });
   const body = el('.form', {}, [
+    el('.setting-hint.budget-hint', { text: t('budget_total_hint', { cur: sym }) }),
     el('.amount-wrap', {}, [input, el('.amount-cur', { text: sym })]),
     el('button.btn-primary', {
       type: 'button', text: t('save'),
