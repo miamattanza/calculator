@@ -1139,15 +1139,55 @@ export function renderHome(root) {
   const fit = settings.fitHistory !== false;
   const maxRows = Math.max(1, parseInt(settings.maxRows, 10) || 10);
   const histWrap = el('.mini-hist');
-  // Справа от «История» (над колонкой сумм) — итог за текущий месяц: траты в
-  // «Расходах», поступления в «Доходах» (в основной валюте).
+  // Строка над историей: слева «История» и месяц; справа — блок в рамке с
+  // переключателем «основная ⇄ текущая валюта» (как выключатель света) и суммой
+  // трат (в «Доходах» — поступлений) за текущий месяц в выбранной валюте.
   const [mFrom, mTo] = store.periodRange('month');
-  const mTot = store.totals(mFrom, mTo);
-  const mVal = homeMode === 'income' ? mTot.income : mTot.expense;
+  const monthTx = store.transactionsInRange(mFrom, mTo).filter((x) => x.type === homeMode);
+  const curCur = store.currentCurrency();
+  const hasSwitch = curCur !== base;
+  const useCur = hasSwitch && settings.histTotalCur === 'current';
+  // Сумма в валюте c: покупки в этой же валюте — как есть (точно), остальные —
+  // через основную по курсу дня покупки и сегодняшнему курсу c.
+  const monthTotalIn = (c) => {
+    if (c === base) return monthTx.reduce((sum, x) => sum + store.baseAmount(x), 0);
+    const r = store.rateToBase(c) || 1;
+    return monthTx.reduce((sum, x) => sum + (x.currency === c ? Number(x.amount) || 0 : store.baseAmount(x) / r), 0);
+  };
+  const totCur = useCur ? curCur : base;
   const monthLbl = formatDate(mFrom, { month: 'long' });
+  const curLabel = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
+  const totalBox = el('.hist-total-box', { class: (hasSwitch ? 'has-switch' : '') + (useCur ? ' on' : '') });
+  const sumEl = el('.hist-total-sum', { text: money(Math.round(monthTotalIn(totCur)), totCur) });
+  if (hasSwitch) {
+    const sw = el('button.hist-cur-switch', {
+      type: 'button', role: 'switch', 'aria-checked': useCur ? 'true' : 'false',
+      'aria-label': `${base} / ${curCur}`,
+      onClick: () => {
+        if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+        // Сразу «щёлкаем» бегунок и меняем сумму, сохраняем выбор после анимации.
+        const on = !totalBox.classList.contains('on');
+        totalBox.classList.toggle('on', on);
+        sw.setAttribute('aria-checked', on ? 'true' : 'false');
+        const c = on ? curCur : base;
+        sumEl.textContent = money(Math.round(monthTotalIn(c)), c);
+        clearTimeout(totalBox._t);
+        totalBox._t = setTimeout(() => store.setSetting('histTotalCur', on ? 'current' : 'base'), 260);
+      },
+    }, [
+      el('span.hcs-label.left', { text: curLabel(base) }),
+      el('span.hcs-track', {}, [el('span.hcs-knob')]),
+      el('span.hcs-label.right', { text: curLabel(curCur) }),
+    ]);
+    totalBox.appendChild(sw);
+  }
+  totalBox.appendChild(sumEl);
   const head = el('.mini-hist-head', {}, [
-    el('span', { text: t('history') }),
-    el('span.mini-hist-total', { title: monthLbl, text: `${monthLbl} · ${money(Math.round(mVal), base)}` }),
+    el('.mini-hist-left', {}, [
+      el('span.mini-hist-title', { text: t('history') }),
+      el('span.mini-hist-month', { text: monthLbl }),
+    ]),
+    totalBox,
   ]);
   histWrap.appendChild(head);
   pager.appendChild(histWrap);
