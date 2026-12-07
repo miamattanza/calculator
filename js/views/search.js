@@ -20,11 +20,35 @@ export function openSearch(initial = {}) {
   const filterBtn = el('button.filter-btn', { type: 'button', 'aria-label': t('filters') }, [filterIcon()]);
   const searchRow = el('.search-row', {}, [queryInput, filterBtn]);
 
+  // Категория: не системный список (он умеет только текст/эмодзи), а кнопка с
+  // настоящей иконкой категории; тап открывает сетку категорий с их иконками.
   const cats = initial.type ? store.categoriesByType(initial.type) : store.getState().categories;
-  const catSelect = el('select.select', {}, [
-    el('option', { value: '' }, t('all_categories')),
-    ...cats.map((c) => el('option', { value: c.id }, `${c.icon} ${store.categoryName(c)}`)),
-  ]);
+  const catBtnIcon = el('span.cat-pick-icon');
+  const catBtnName = el('span.cat-pick-name');
+  const catSelect = el('button.select.cat-pick', { type: 'button' },
+    [catBtnIcon, catBtnName, el('span.cat-pick-caret', { 'aria-hidden': 'true', text: '▾' })]);
+  const allIcon = () => el('.cat-pick-tile.cat-pick-all', { 'aria-hidden': 'true', html:
+    '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>' });
+  const renderCatBtn = () => {
+    const c = f.categoryId ? store.categoryById(f.categoryId) : null;
+    clear(catBtnIcon);
+    catBtnIcon.appendChild(c ? catIcon(c, 'cat-pick-tile') : allIcon());
+    catBtnName.textContent = c ? store.categoryName(c) : t('all_categories');
+  };
+  catSelect.addEventListener('click', () => {
+    const grid = el('.cat-grid');
+    const pick = (id) => { f.categoryId = id; renderCatBtn(); run(); modal.close(); };
+    grid.appendChild(el('button.cat-chip', { type: 'button', class: !f.categoryId ? 'active' : '', onClick: () => pick('') },
+      [el('.cat-emoji.cat-pick-all-big', { html: allIcon().innerHTML }), el('.cat-name', { text: t('all_categories') })]));
+    for (const c of cats) {
+      grid.appendChild(el('button.cat-chip', {
+        type: 'button', class: c.id === f.categoryId ? 'active' : '', style: { '--chip': c.color },
+        onClick: () => pick(c.id),
+      }, [catIcon(c), el('.cat-name', { text: store.categoryName(c) })]));
+    }
+    const modal = sheet(t('category'), el('.form', {}, [grid]));
+  });
+  renderCatBtn();
   // Фильтр по валюте — только среди валют, реально встречавшихся в операциях.
   const usedCur = store.usedCurrencies();
   const currencySelect = usedCur.length > 1
@@ -41,7 +65,6 @@ export function openSearch(initial = {}) {
   const bind = (node, key, evt = 'input') =>
     node.addEventListener(evt, () => { f[key] = node.value; run(); });
   bind(queryInput, 'query');
-  bind(catSelect, 'categoryId', 'change');
   if (currencySelect) bind(currencySelect, 'currency', 'change');
   bind(dateFrom, 'dateFrom', 'change');
   bind(dateTo, 'dateTo', 'change');
@@ -53,7 +76,7 @@ export function openSearch(initial = {}) {
     onClick: () => {
       Object.keys(f).forEach((k) => { f[k] = ''; });
       f.type = initial.type || '';
-      catSelect.value = ''; if (currencySelect) currencySelect.value = '';
+      renderCatBtn(); if (currencySelect) currencySelect.value = '';
       dateFrom.value = ''; dateTo.value = ''; amtMin.value = ''; amtMax.value = '';
       run();
     },
