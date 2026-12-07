@@ -447,14 +447,15 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 /* Пометка «архивная категория» (удалена из меню, история сохранена) —
    оранжевая точка на углу иконки в истории. */
 .trx-icon-wrap { position: relative; flex-shrink: 0; display: flex; }
-/* Избранное: звезда на левом верхнем углу иконки — центр явно на иконке (~80%),
-   за край выходят только кончики верхнего и левого лучей (~20%). */
-.trx-fav-star { position: absolute; top: -1px; left: -1px; width: 18px; height: 18px; display: none; pointer-events: none;
+/* Избранное: звезда 25px, повёрнута на 10° против часовой, на левом верхнем углу
+   иконки — ~70% на иконке, ~30% выступает за край. */
+.trx-fav-star { position: absolute; top: -4px; left: -4px; width: 25px; height: 25px; display: none; pointer-events: none;
+  transform: rotate(-10deg);
   filter: drop-shadow(0 1px 1.2px rgba(0,0,0,.28)); }
 .trx-fav-star svg { width: 100%; height: 100%; display: block; }
 .trx-icon-wrap.is-fav .trx-fav-star { display: block; }
 .trx-icon-wrap.fav-pop .trx-fav-star { animation: favPop .42s cubic-bezier(.34,1.6,.5,1); }
-@keyframes favPop { 0% { transform: scale(0) rotate(-40deg); } 60% { transform: scale(1.35) rotate(8deg); } 100% { transform: scale(1) rotate(0); } }
+@keyframes favPop { 0% { transform: scale(0) rotate(-50deg); } 60% { transform: scale(1.3) rotate(0deg); } 100% { transform: scale(1) rotate(-10deg); } }
 /* Двойной тап по строке не должен масштабировать страницу. */
 .swipe-wrap { touch-action: manipulation; }
 .trx-archived-dot { position: absolute; top: -2px; inset-inline-end: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 2px var(--card); }

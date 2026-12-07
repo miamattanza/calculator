@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { t, availableLangs, LANG_NAMES } from '../i18n.js';
-import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, rowCols, swipeDeleteRow } from '../dom.js';
+import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, rowCols, swipeDeleteRow, fromTouch } from '../dom.js';
 import { CURRENCIES, currencyFlag } from '../format.js';
 import { updateRates, ensureRate, preciseRate, localCurrency } from '../rates.js';
 import { APP_VERSION } from '../models.js';
@@ -659,7 +659,7 @@ function buildBackgroundPicker() {
   customCell.addEventListener('touchstart', (e) => { const p = e.changedTouches[0]; lpBegin(p.clientX, p.clientY); }, { passive: true });
   customCell.addEventListener('touchmove', (e) => { const p = e.changedTouches[0]; lpTrack(p.clientX, p.clientY); }, { passive: true });
   customCell.addEventListener('touchend', lpEnd, { passive: true });
-  customCell.addEventListener('mousedown', (e) => lpBegin(e.clientX, e.clientY));
+  customCell.addEventListener('mousedown', (e) => { if (!fromTouch()) lpBegin(e.clientX, e.clientY); });
   customCell.addEventListener('mouseup', lpEnd);
   customCell.addEventListener('mouseleave', lpEnd);
   customCell.addEventListener('click', (e) => {

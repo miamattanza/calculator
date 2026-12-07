@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { el, clear, sheet, field, segmented, toast, confirmDialog, choiceDialog, catIcon } from '../dom.js';
+import { el, clear, sheet, field, segmented, toast, confirmDialog, choiceDialog, catIcon, fromTouch } from '../dom.js';
 import { money, signedMoney, formatDate, dateISO, addDays, CURRENCIES, roundRate, locale } from '../format.js';
 import { openSearch } from './search.js';
 import { openCategoryEditor, openConverter, openRateDialog } from './settings.js';
@@ -254,6 +254,7 @@ function buildCurrencyDrum(list, selected, onChange) {
   box.addEventListener('touchmove', (e) => { e.stopPropagation(); mv(e.touches[0].clientY, e); }, { passive: false });
   box.addEventListener('touchend', (e) => { e.stopPropagation(); end(); });
   box.addEventListener('mousedown', (e) => {
+    if (fromTouch()) return;
     e.stopPropagation(); e.preventDefault();
     start(e.clientY);
     const mm = (ev) => mv(ev.clientY, ev);
@@ -415,6 +416,7 @@ function attachPagerSwipe(pager, root) {
   pager.addEventListener('touchmove', (e) => { const p = e.changedTouches[0]; move(p.clientX, p.clientY, e); }, { passive: false });
   pager.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; end(p.clientX, p.clientY); }, { passive: true });
   pager.addEventListener('mousedown', (e) => {
+    if (fromTouch()) return;
     skip = inCat(e.target);
     start(e.clientX, e.clientY);
     const mm = (ev) => move(ev.clientX, ev.clientY, ev);
@@ -436,7 +438,7 @@ function attachCatSwipe(node, onPrev, onNext) {
   };
   node.addEventListener('touchstart', (e) => { const p = e.changedTouches[0]; begin(p.clientX, p.clientY); }, { passive: true });
   node.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; finish(p.clientX, p.clientY); }, { passive: true });
-  node.addEventListener('mousedown', (e) => begin(e.clientX, e.clientY));
+  node.addEventListener('mousedown', (e) => { if (!fromTouch()) begin(e.clientX, e.clientY); });
   node.addEventListener('mouseup', (e) => finish(e.clientX, e.clientY));
 }
 
@@ -517,6 +519,7 @@ function attachHold(btn, onTap, onHold, delay = 350) {
   btn.addEventListener('touchend', finish, { passive: true });
   btn.addEventListener('touchcancel', () => clearTimeout(timer), { passive: true });
   btn.addEventListener('mousedown', (e) => {
+    if (fromTouch()) return;
     begin(e.clientX, e.clientY);
     const mm = (ev) => track(ev.clientX, ev.clientY);
     const mu = () => { finish(); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
@@ -1038,6 +1041,7 @@ export function renderHome(root) {
     chip.addEventListener('touchmove', (e) => { const p = e.changedTouches[0]; move(p.clientX, p.clientY, e); }, { passive: false });
     chip.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; up(p.clientX, p.clientY); }, { passive: true });
     chip.addEventListener('mousedown', (e) => {
+      if (fromTouch()) return;
       down(e.clientX, e.clientY);
       const mm = (ev) => move(ev.clientX, ev.clientY, ev);
       const mu = (ev) => { up(ev.clientX, ev.clientY); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
@@ -1105,6 +1109,7 @@ export function renderHome(root) {
   catPager.addEventListener('touchmove', (e) => { const p = e.changedTouches[0]; cMove(p.clientX, p.clientY, e); }, { passive: false });
   catPager.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; cEnd(p.clientX); }, { passive: true });
   catPager.addEventListener('mousedown', (e) => {
+    if (fromTouch()) return;
     cStart(e.clientX, e.clientY);
     const mm = (ev) => cMove(ev.clientX, ev.clientY, ev);
     const mu = (ev) => { cEnd(ev.clientX); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
@@ -1384,7 +1389,8 @@ export function wrapSwipeRow(content, trx) {
   };
 
   let sx = 0, sy = 0, dir = null, dragging = false, longFired = false, longTimer = null, startX = 0, onContent = false;
-  let lastTapAt = 0;   // для двойного тапа (избранное)
+  let lastTapAt = 0, lastTapX = 0, lastTapY = 0;   // для двойного тапа (избранное)
+  const DOUBLE_TAP_MS = 350, DOUBLE_TAP_PX = 30;
   const begin = (x, y, target) => {
     measure();
     sx = x; sy = y; dir = null; dragging = true; longFired = false;
@@ -1420,8 +1426,10 @@ export function wrapSwipeRow(content, trx) {
     if (dir === null && openState !== 0 && onContent) { closeFn(); return; }
     // Двойной тап по закрытой строке — в избранное / из избранного.
     if (dir === null && openState === 0 && onContent) {
+      // Второй тап — не позже 350 мс и рядом с первым (не дальше 30 px).
       const now = Date.now();
-      if (now - lastTapAt < 330) { lastTapAt = 0; toggleFav(); } else lastTapAt = now;
+      if (now - lastTapAt < DOUBLE_TAP_MS && Math.hypot(sx - lastTapX, sy - lastTapY) < DOUBLE_TAP_PX) { lastTapAt = 0; toggleFav(); }
+      else { lastTapAt = now; lastTapX = sx; lastTapY = sy; }
       return;
     }
     if (dir !== 'h') return;
@@ -1444,6 +1452,7 @@ export function wrapSwipeRow(content, trx) {
   wrap.addEventListener('touchmove', (e) => { const p = e.changedTouches[0]; move(p.clientX, p.clientY, e); }, { passive: false });
   wrap.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; end(p.clientX); }, { passive: true });
   wrap.addEventListener('mousedown', (e) => {
+    if (fromTouch()) return;
     begin(e.clientX, e.clientY, e.target);
     const mm = (ev) => move(ev.clientX, ev.clientY, ev);
     const mu = (ev) => { end(ev.clientX); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };

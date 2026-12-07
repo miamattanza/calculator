@@ -4,6 +4,17 @@
 import { t } from './i18n.js';
 import { isBuiltinIcon, iconByKey } from './icons.js';
 
+// iOS/Android после касания присылают ещё и «эмулированные» события мыши
+// (mousedown/mouseup). Элементы, которые слушают и касания, и мышь, иначе
+// срабатывали дважды (один тап = двойной тап, «⌫» стирала два символа).
+// fromTouch() — true, если мышиное событие пришло сразу после касания.
+let lastTouchAt = 0;
+if (typeof document !== 'undefined') {
+  ['touchstart', 'touchend'].forEach((ev) =>
+    document.addEventListener(ev, () => { lastTouchAt = Date.now(); }, { capture: true, passive: true }));
+}
+export function fromTouch() { return Date.now() - lastTouchAt < 900; }
+
 // el('div.class#id', {attrs}, [children | 'text'])
 export function el(tag, attrs = {}, children = []) {
   let tagName = 'div', id = null;
@@ -116,6 +127,7 @@ export function sheet(title, content, { onClose, full } = {}) {
     z.addEventListener('touchmove', (e) => onMove(e.changedTouches[0].clientY), { passive: true });
     z.addEventListener('touchend', (e) => onEnd(e.changedTouches[0].clientY), { passive: true });
     z.addEventListener('mousedown', (e) => {
+      if (fromTouch()) return;
       onStart(e.clientY);
       const mm = (ev) => onMove(ev.clientY);
       const mu = (ev) => { onEnd(ev.clientY); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
@@ -211,6 +223,7 @@ export function swipeDeleteRow(content, onDelete) {
   content.addEventListener('touchmove', (e) => { const p = e.changedTouches[0]; move(p.clientX, p.clientY, e); }, { passive: false });
   content.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; end(p.clientX); }, { passive: true });
   content.addEventListener('mousedown', (e) => {
+    if (fromTouch()) return;
     begin(e.clientX, e.clientY);
     const mm = (ev) => move(ev.clientX, ev.clientY, ev);
     const mu = (ev) => { end(ev.clientX); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
