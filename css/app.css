@@ -920,9 +920,19 @@ body.reordering .key-zero .trash-lid { transform: rotate(-42deg); transition-del
 .filter-panel.open { display: flex; }
 .row-2 { display: flex; gap: 12px; }
 .row-2 > .field { flex: 1; min-width: 0; }
-.filter-cols { display: flex; gap: 12px; }
-.filter-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.filter-col-title { font-size: 13px; font-weight: 700; color: var(--text-2); }
+/* Блоки «Дата» и «Сумма»: отдельные «кубики» с заголовком; внутри — одна строка
+   «от … до …». Поля с контуром, чтобы не сливались с фоном (и в тёмной теме). */
+.filter-group { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-radius: 14px;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--sep), 0 1px 3px rgba(0,0,0,.06); }
+.filter-group-title { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--text); }
+.filter-group-icon { display: flex; width: 17px; height: 17px; color: var(--accent); }
+.filter-group-icon svg { width: 100%; height: 100%; }
+.filter-range { display: flex; align-items: center; gap: 10px; }
+.range-side { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.range-lbl { flex: 0 0 auto; font-size: 13px; font-weight: 600; color: var(--text-3); }
+.range-side .select { flex: 1; min-width: 0; min-height: 40px; padding: 8px 8px; font-size: 15px;
+  background: var(--fill); box-shadow: inset 0 0 0 1px var(--sep-strong); }
+.range-side input[type="date"].select { padding: 8px 6px; }
 .search-summary { font-size: 14px; color: var(--text-3); text-align: center; padding: 4px 0; }
 .search-results { display: flex; flex-direction: column; }
 input[type="search"] { -webkit-appearance: none; appearance: none; }

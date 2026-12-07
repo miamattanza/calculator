@@ -82,26 +82,30 @@ export function openSearch(initial = {}) {
     },
   });
 
-  // Категория + валюта — в одну строку. Дата и Сумма — двумя вертикальными
-  // столбиками (в каждом: заголовок, «от», «до»).
+  // Категория + валюта — в одну строку. Дата и Сумма — каждая отдельным блоком
+  // («кубиком») с заголовком, внутри одна строка: «от» слева, «до» справа.
   const catCurRow = currencySelect
     ? rowCols(field(t('category'), catSelect).row, field(t('currency'), currencySelect).row)
     : field(t('category'), catSelect).row;
-  const dateCol = el('.filter-col', {}, [
-    el('.filter-col-title', { text: t('date') }),
-    field(t('from'), dateFrom).row,
-    field(t('to'), dateTo).row,
+  const rangeGroup = (title, iconSvg, fromNode, toNode) => el('.filter-group', {}, [
+    el('.filter-group-title', {}, [el('span.filter-group-icon', { 'aria-hidden': 'true', html: iconSvg }), el('span', { text: title })]),
+    el('.filter-range', {}, [
+      el('label.range-side', {}, [el('span.range-lbl', { text: t('from') }), fromNode]),
+      el('label.range-side', {}, [el('span.range-lbl', { text: t('to') }), toNode]),
+    ]),
   ]);
-  const amtCol = el('.filter-col', {}, [
-    el('.filter-col-title', { text: t('amount') }),
-    field(t('from'), amtMin).row,
-    field(t('to'), amtMax).row,
-  ]);
+  const dateCol = rangeGroup(t('date'),
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+    dateFrom, dateTo);
+  const amtCol = rangeGroup(t('amount'),
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="3"/><circle cx="12" cy="12" r="2.6"/></svg>',
+    amtMin, amtMax);
 
   // Панель фильтров — скрыта по умолчанию, раскрывается кнопкой «Фильтр».
   const filterPanel = el('.filter-panel', {}, [
     catCurRow,
-    el('.filter-cols', {}, [dateCol, amtCol]),
+    dateCol,
+    amtCol,
     resetBtn,
   ]);
   let filtersOpen = false;
