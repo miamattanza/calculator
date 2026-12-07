@@ -1289,8 +1289,9 @@ function renderRow(trx, base) {
   return wrapSwipeRow(content, trx);
 }
 
-// Звёздочка «Избранное» (золотая, с тёмной обводкой — видна на любой иконке).
-const FAV_STAR_SVG = '<svg viewBox="0 0 24 24"><path d="M12 2.6l2.85 5.78 6.38.93-4.62 4.5 1.09 6.35L12 17.16l-5.7 3 1.09-6.35-4.62-4.5 6.38-.93z" fill="#FFC531" stroke="rgba(0,0,0,.35)" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+// Звёздочка «Избранное»: правильная пятиконечная (r/R = 0.382), мягкий жёлтый
+// градиент, тонкий золотой контур; небольшая тень — в CSS.
+const FAV_STAR_SVG = '<svg viewBox="0 0 24 24"><defs><linearGradient id="favStarG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarG)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>';
 
 // Одновременно открыт только один ряд.
 let closeOpenSwipe = null;

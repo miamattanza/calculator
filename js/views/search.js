@@ -107,7 +107,7 @@ export function openSearch(initial = {}) {
   const favToggle = toggle(false, (v) => { f.noFav = v; run(); });
   const favRow = el('.filter-group.filter-fav', {}, [
     el('.filter-group-title', {}, [
-      el('span.filter-group-icon.fav', { 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24"><path d="M12 2.6l2.85 5.78 6.38.93-4.62 4.5 1.09 6.35L12 17.16l-5.7 3 1.09-6.35-4.62-4.5 6.38-.93z" fill="#FFC531" stroke="rgba(0,0,0,.3)" stroke-width="1.2" stroke-linejoin="round"/></svg>' }),
+      el('span.filter-group-icon.fav', { 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24"><defs><linearGradient id="favStarF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarF)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>' }),
       el('span.filter-fav-text', {}, [
         el('span', { text: t('fav_exclude') }),
         el('span.filter-fav-hint', { text: t('fav_hint') }),
