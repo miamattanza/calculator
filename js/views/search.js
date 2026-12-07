@@ -4,7 +4,8 @@
 import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { el, clear, sheet, field, rowCols, catIcon, toggle } from '../dom.js';
-import { money, CURRENCIES } from '../format.js';
+import { money, signedMoney, CURRENCIES, dateISO, daysBetween } from '../format.js';
+import { daysWord } from './forecast.js';
 import { openTransactionForm, wrapSwipeRow, dayLabel, trxAmountNode } from './transactions.js';
 
 export function openSearch(initial = {}) {
@@ -144,7 +145,26 @@ export function openSearch(initial = {}) {
   function run() {
     const list = store.searchTransactions(f);
     const net = list.reduce((s, trx) => s + store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1), 0);
-    summary.textContent = `${t('found')}: ${list.length} · ${money(net, base)}`;
+    // Итог без копеек; ниже — в среднем за день: сумма найденного / дни
+    // использования приложения (с первой записи по сегодня; если задан период
+    // в фильтре — по нему, но не раньше первой записи и не позже сегодня).
+    const today = dateISO();
+    const own = store.getState().transactions.filter((x) => !x.sample);
+    const firstUse = own.length ? own.reduce((m, x) => (x.date < m ? x.date : m), today) : today;
+    let from = f.dateFrom && f.dateFrom > firstUse ? f.dateFrom : firstUse;
+    let to = f.dateTo && f.dateTo < today ? f.dateTo : today;
+    if (to < from) to = from;
+    const days = Math.max(1, daysBetween(from, to) + 1);
+    const avg = net / days;
+    const avgTxt = Math.abs(avg) > 0 && Math.abs(avg) < 1 ? signedMoney(Math.round(avg * 100) / 100, base) : signedMoney(Math.round(avg), base);
+    clear(summary);
+    summary.append(
+      el('.search-summary-main', { text: t('found_sum', { n: list.length, sum: signedMoney(Math.round(net), base) }) }),
+      list.length ? el('.search-summary-avg', {}, [
+        el('span', { text: t('avg_per_day', { sum: avgTxt }) }),
+        el('span.search-summary-days', { text: ' (' + t('avg_days', { n: days, d: daysWord(days) }) + ')' }),
+      ]) : null,
+    );
     // Отметка на кнопке, если задан хотя бы один дополнительный фильтр.
     const adv = !!(f.categoryId || f.dateFrom || f.dateTo || f.amountMin || f.amountMax || f.noFav);
     filterBtn.classList.toggle('has-filters', adv);
