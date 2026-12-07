@@ -1289,6 +1289,9 @@ function renderRow(trx, base) {
   return wrapSwipeRow(content, trx);
 }
 
+// Звёздочка «Избранное» (золотая, с тёмной обводкой — видна на любой иконке).
+const FAV_STAR_SVG = '<svg viewBox="0 0 24 24"><path d="M12 2.6l2.85 5.78 6.38.93-4.62 4.5 1.09 6.35L12 17.16l-5.7 3 1.09-6.35-4.62-4.5 6.38-.93z" fill="#FFC531" stroke="rgba(0,0,0,.35)" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+
 // Одновременно открыт только один ряд.
 let closeOpenSwipe = null;
 
@@ -1303,6 +1306,30 @@ export function wrapSwipeRow(content, trx) {
   const noteInput = el('input.swipe-note-input', { type: 'text', placeholder: t('note_ph'), value: trx.note || '' });
   const comment = el('.swipe-comment', {}, [noteInput]);
   const wrap = el('.swipe-wrap', {}, [comment, del, content]);
+
+  // Избранное: звёздочка на углу иконки категории (~80% на иконке, чуть выходит
+  // за её край). Ставится/снимается двойным тапом по строке.
+  let favHolder = content.querySelector('.trx-icon-wrap');
+  const iconEl = favHolder ? null : content.querySelector('.trx-icon');
+  if (iconEl) { favHolder = el('.trx-icon-wrap'); iconEl.replaceWith(favHolder); favHolder.appendChild(iconEl); }
+  if (favHolder) {
+    favHolder.appendChild(el('span.trx-fav-star', { 'aria-hidden': 'true', html: FAV_STAR_SVG }));
+    favHolder.classList.toggle('is-fav', !!trx.fav);
+  }
+  let favTimer = null;
+  const toggleFav = () => {
+    trx.fav = !trx.fav;
+    if (favHolder) {
+      favHolder.classList.toggle('is-fav', trx.fav);
+      favHolder.classList.remove('fav-pop'); void favHolder.offsetWidth;
+      if (trx.fav) favHolder.classList.add('fav-pop');
+    }
+    if (navigator.vibrate) { try { navigator.vibrate(trx.fav ? [8, 40, 8] : 8); } catch (e) {} }
+    // Сохраняем после анимации (сохранение перерисовывает экран).
+    clearTimeout(favTimer);
+    const val = trx.fav;
+    favTimer = setTimeout(() => store.saveTransaction({ id: trx.id, fav: val }), 420);
+  };
 
   const TAIL = 64;   // сколько строки остаётся видно справа, чтобы потянуть обратно
   const SPRING = 'transform .32s cubic-bezier(.34,1.36,.5,1)'; // пружинка с лёгким перелётом
@@ -1356,6 +1383,7 @@ export function wrapSwipeRow(content, trx) {
   };
 
   let sx = 0, sy = 0, dir = null, dragging = false, longFired = false, longTimer = null, startX = 0, onContent = false;
+  let lastTapAt = 0;   // для двойного тапа (избранное)
   const begin = (x, y, target) => {
     measure();
     sx = x; sy = y; dir = null; dragging = true; longFired = false;
@@ -1389,6 +1417,12 @@ export function wrapSwipeRow(content, trx) {
     // Исключение: строка открыта (комментарий/удаление) — одиночный тап по её
     // видимой части (иконке) плавно возвращает её на место.
     if (dir === null && openState !== 0 && onContent) { closeFn(); return; }
+    // Двойной тап по закрытой строке — в избранное / из избранного.
+    if (dir === null && openState === 0 && onContent) {
+      const now = Date.now();
+      if (now - lastTapAt < 330) { lastTapAt = 0; toggleFav(); } else lastTapAt = now;
+      return;
+    }
     if (dir !== 'h') return;
     const moved = x - sx;
     // Магнит: доводим до ближайшего устойчивого положения.

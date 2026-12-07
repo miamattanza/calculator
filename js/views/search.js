@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { el, clear, sheet, field, rowCols, catIcon } from '../dom.js';
+import { el, clear, sheet, field, rowCols, catIcon, toggle } from '../dom.js';
 import { money, CURRENCIES } from '../format.js';
 import { openTransactionForm, wrapSwipeRow, dayLabel, trxAmountNode } from './transactions.js';
 
@@ -76,6 +76,7 @@ export function openSearch(initial = {}) {
     onClick: () => {
       Object.keys(f).forEach((k) => { f[k] = ''; });
       f.type = initial.type || '';
+      f.noFav = false; favToggle.querySelector('input').checked = false;
       renderCatBtn(); if (currencySelect) currencySelect.value = '';
       dateFrom.value = ''; dateTo.value = ''; amtMin.value = ''; amtMax.value = '';
       run();
@@ -101,11 +102,26 @@ export function openSearch(initial = {}) {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="3"/><circle cx="12" cy="12" r="2.6"/></svg>',
     amtMin, amtMax);
 
+  // «Не учитывать избранное» — операции со звёздочкой (двойной тап по строке)
+  // не попадают в результаты и в сумму «Найдено».
+  const favToggle = toggle(false, (v) => { f.noFav = v; run(); });
+  const favRow = el('.filter-group.filter-fav', {}, [
+    el('.filter-group-title', {}, [
+      el('span.filter-group-icon.fav', { 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24"><path d="M12 2.6l2.85 5.78 6.38.93-4.62 4.5 1.09 6.35L12 17.16l-5.7 3 1.09-6.35-4.62-4.5 6.38-.93z" fill="#FFC531" stroke="rgba(0,0,0,.3)" stroke-width="1.2" stroke-linejoin="round"/></svg>' }),
+      el('span.filter-fav-text', {}, [
+        el('span', { text: t('fav_exclude') }),
+        el('span.filter-fav-hint', { text: t('fav_hint') }),
+      ]),
+      favToggle,
+    ]),
+  ]);
+
   // Панель фильтров — скрыта по умолчанию, раскрывается кнопкой «Фильтр».
   const filterPanel = el('.filter-panel', {}, [
     catCurRow,
     dateCol,
     amtCol,
+    favRow,
     resetBtn,
   ]);
   let filtersOpen = false;
@@ -130,7 +146,7 @@ export function openSearch(initial = {}) {
     const net = list.reduce((s, trx) => s + store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1), 0);
     summary.textContent = `${t('found')}: ${list.length} · ${money(net, base)}`;
     // Отметка на кнопке, если задан хотя бы один дополнительный фильтр.
-    const adv = !!(f.categoryId || f.dateFrom || f.dateTo || f.amountMin || f.amountMax);
+    const adv = !!(f.categoryId || f.dateFrom || f.dateTo || f.amountMin || f.amountMax || f.noFav);
     filterBtn.classList.toggle('has-filters', adv);
     clear(results);
     if (!list.length) {

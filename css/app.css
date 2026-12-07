@@ -447,6 +447,15 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 /* Пометка «архивная категория» (удалена из меню, история сохранена) —
    оранжевая точка на углу иконки в истории. */
 .trx-icon-wrap { position: relative; flex-shrink: 0; display: flex; }
+/* Избранное: звезда на левом верхнем углу иконки — ~80% на иконке, чуть выходит за край. */
+.trx-fav-star { position: absolute; top: -5px; left: -5px; width: 19px; height: 19px; display: none; pointer-events: none;
+  filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.3)); }
+.trx-fav-star svg { width: 100%; height: 100%; display: block; }
+.trx-icon-wrap.is-fav .trx-fav-star { display: block; }
+.trx-icon-wrap.fav-pop .trx-fav-star { animation: favPop .42s cubic-bezier(.34,1.6,.5,1); }
+@keyframes favPop { 0% { transform: scale(0) rotate(-40deg); } 60% { transform: scale(1.35) rotate(8deg); } 100% { transform: scale(1) rotate(0); } }
+/* Двойной тап по строке не должен масштабировать страницу. */
+.swipe-wrap { touch-action: manipulation; }
 .trx-archived-dot { position: absolute; top: -2px; inset-inline-end: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 2px var(--card); }
 .trx-group.alt .trx-archived-dot { box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 5%, var(--card)); }
 .trx-main { flex: 1; min-width: 0; }
@@ -933,6 +942,11 @@ body.reordering .key-zero .trash-lid { transform: rotate(-42deg); transition-del
 .range-side .select { flex: 1; min-width: 0; min-height: 40px; padding: 8px 8px; font-size: 15px;
   background: var(--fill); box-shadow: inset 0 0 0 1px var(--sep-strong); }
 .range-side input[type="date"].select { padding: 8px 6px; }
+/* «Не учитывать избранное»: строка с звездой, текстом-подсказкой и переключателем. */
+.filter-fav .filter-group-title { gap: 10px; }
+.filter-group-icon.fav { width: 20px; height: 20px; }
+.filter-fav-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.filter-fav-hint { font-size: 12px; font-weight: 400; color: var(--text-3); line-height: 1.3; }
 .search-summary { font-size: 14px; color: var(--text-3); text-align: center; padding: 4px 0; }
 .search-results { display: flex; flex-direction: column; }
 input[type="search"] { -webkit-appearance: none; appearance: none; }

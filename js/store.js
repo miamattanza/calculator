@@ -522,6 +522,7 @@ export function searchTransactions(f = {}) {
     if (f.type && t.type !== f.type) return false;
     if (f.categoryId && t.categoryId !== f.categoryId) return false;
     if (f.currency && t.currency !== f.currency) return false;
+    if (f.noFav && t.fav) return false;          // «Не учитывать избранное»
     if (f.dateFrom && t.date < f.dateFrom) return false;
     if (f.dateTo && t.date > f.dateTo) return false;
     const amt = baseAmount(t);
