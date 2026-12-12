@@ -1462,7 +1462,7 @@ export function wrapSwipeRow(content, trx) {
   return wrap;
 }
 
-// Заголовок дня в истории: ─ Сегодня ─── −1 234 ₽ ─
+// Заголовок дня в истории: ─ Сегодня ─── 1 234 ₽ ─ (сумма без знака)
 // Линии делят полосу по золотому сечению: средняя длиннее крайних в φ≈1,618
 // раза (флекс-доли 1 : φ : 1 в CSS). Сумма — итог дня в основной валюте,
 // без копеек (кроме сумм меньше 1), тем же шрифтом и цветом, что и дата.
@@ -1472,7 +1472,7 @@ export function dayHeader(iso, net, base) {
     el('span.trx-day-line'),
     el('span.trx-day-label', { text: dayLabel(iso) }),
     el('span.trx-day-line.mid'),
-    el('span.trx-day-sum', { text: signedMoney(r, base) }),
+    el('span.trx-day-sum', { text: money(Math.abs(r), base) }),
     el('span.trx-day-line'),
   ]);
 }
