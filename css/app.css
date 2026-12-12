@@ -429,7 +429,12 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 /* ---- Список операций ---- */
 .trx-list { }
 .trx-day { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; color: var(--text-3); margin: 16px 6px 7px; text-transform: capitalize; letter-spacing: 0.3px; }
-.trx-day::before, .trx-day::after { content: ''; flex: 1; height: 2px; border-radius: 2px; background: var(--sep); }
+/* Полоса дня: ─ Дата ─── Сумма ─. Доли линий 1 : φ : 1 (φ = 1,618) —
+   золотое сечение: средняя линия в 1,618 раза длиннее крайних. */
+.trx-day-line { flex: 1 1 0; min-width: 8px; height: 2px; border-radius: 2px; background: var(--sep); }
+.trx-day-line.mid { flex-grow: 1.618; }
+.trx-day-label, .trx-day-sum { white-space: nowrap; }
+.trx-day-sum { text-transform: none; font-variant-numeric: tabular-nums; }
 .trx-group { background: var(--card); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
 .trx-group.alt { background: color-mix(in srgb, var(--text) 5%, var(--card)); }
 .trx-group.alt .swipe-content { background: color-mix(in srgb, var(--text) 5%, var(--card)); }

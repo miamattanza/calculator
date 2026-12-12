@@ -6,7 +6,7 @@ import { t } from '../i18n.js';
 import { el, clear, sheet, field, rowCols, catIcon, toggle } from '../dom.js';
 import { money, signedMoney, CURRENCIES, dateISO, daysBetween } from '../format.js';
 import { daysWord } from './forecast.js';
-import { openTransactionForm, wrapSwipeRow, dayLabel, trxAmountNode } from './transactions.js';
+import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode } from './transactions.js';
 
 export function openSearch(initial = {}) {
   const base = store.baseCurrency();
@@ -176,9 +176,10 @@ export function openSearch(initial = {}) {
     // Группировка по дням: заголовок дня (сегодня / вчера / «25 июля 2026»)
     // + карточка-группа. Соседние дни чуть отличаются оттенком.
     let last = null, group = null, alt = false;
+    const totals = dayTotals(list);
     for (const trx of list) {
       if (trx.date !== last) {
-        results.appendChild(el('.trx-day', { text: dayLabel(trx.date) }));
+        results.appendChild(dayHeader(trx.date, totals.get(trx.date), base));
         last = trx.date; alt = !alt;
         group = el('.trx-group' + (alt ? '.alt' : ''));
         results.appendChild(group);

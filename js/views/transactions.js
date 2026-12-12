@@ -1238,9 +1238,10 @@ export function renderHome(root) {
 // Группировка операций по дням: заголовок дня + карточка-группа со строками.
 function renderGroupedRows(container, items, base) {
   let lastDate = null, group = null;
+  const totals = dayTotals(items);
   for (const trx of items) {
     if (trx.date !== lastDate) {
-      container.appendChild(el('.trx-day', { text: dayLabel(trx.date) }));
+      container.appendChild(dayHeader(trx.date, totals.get(trx.date), base));
       lastDate = trx.date;
       group = el('.trx-group');
       container.appendChild(group);
@@ -1459,6 +1460,28 @@ export function wrapSwipeRow(content, trx) {
     window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
   });
   return wrap;
+}
+
+// Заголовок дня в истории: ─ Сегодня ─── −1 234 ₽ ─
+// Линии делят полосу по золотому сечению: средняя длиннее крайних в φ≈1,618
+// раза (флекс-доли 1 : φ : 1 в CSS). Сумма — итог дня в основной валюте,
+// без копеек (кроме сумм меньше 1), тем же шрифтом и цветом, что и дата.
+export function dayHeader(iso, net, base) {
+  const r = Math.abs(net) > 0 && Math.abs(net) < 1 ? Math.round(net * 100) / 100 : Math.round(net);
+  return el('.trx-day', {}, [
+    el('span.trx-day-line'),
+    el('span.trx-day-label', { text: dayLabel(iso) }),
+    el('span.trx-day-line.mid'),
+    el('span.trx-day-sum', { text: signedMoney(r, base) }),
+    el('span.trx-day-line'),
+  ]);
+}
+
+// Итоги по дням (доходы со знаком «+», расходы со знаком «−»).
+export function dayTotals(items) {
+  const m = new Map();
+  for (const trx of items) m.set(trx.date, (m.get(trx.date) || 0) + store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1));
+  return m;
 }
 
 export function dayLabel(iso) {
