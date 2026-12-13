@@ -242,6 +242,13 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
   display: flex; justify-content: center; align-items: center; gap: 0.22em; line-height: 1.2;
 }
 .entry-num { line-height: 1.2; }
+/* Курсор внутри суммы: тап по числу ставит его между цифрами (мигает). */
+.entry-num { position: relative; cursor: text; -webkit-user-select: none; user-select: none; }
+.entry-caret {
+  display: inline-block; width: 2px; height: 0.86em; margin: 0 -1px; vertical-align: -0.06em;
+  border-radius: 1px; background: currentColor; animation: caretBlink 1s steps(1) infinite;
+}
+@keyframes caretBlink { 50% { opacity: 0; } }
 /* Барабан валюты — единое колёсико в «корпусе»: постоянный размер (ширина — по
    самой широкой валюте списка, задаётся из JS), утопленное окно с полупрозрачной
    внутренней тенью, затенение сверху/снизу (цилиндр) и заметные стрелки ˄ ˅. */

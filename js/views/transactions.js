@@ -31,8 +31,17 @@ export function openTransactionForm(existing) {
   const amountInput = el('input.amount-input', {
     type: 'text', inputmode: 'decimal', placeholder: '0', value: model.amount || '',
   });
+  // Чистим ввод, не сбрасывая курсор в конец (иначе цифра, вставленная в
+  // середину, «выталкивала» курсор и следующая уходила в конец числа).
   amountInput.addEventListener('input', () => {
-    amountInput.value = amountInput.value.replace(/[^\d.,]/g, '').replace(',', '.');
+    const v = amountInput.value;
+    const clean = v.replace(/[^\d.,]/g, '').replace(',', '.');
+    if (clean !== v) {
+      const pos = amountInput.selectionStart;
+      const left = v.slice(0, pos).replace(/[^\d.,]/g, '').length;
+      amountInput.value = clean;
+      try { amountInput.setSelectionRange(left, left); } catch (e) {}
+    }
     model.amount = amountInput.value;
   });
 
@@ -271,6 +280,7 @@ function buildCurrencyDrum(list, selected, onChange) {
 
 let homeMode = 'expense'; // 'expense' | 'income'
 let entryDigits = '';     // набираемая сумма (целое, в основной валюте)
+let entryCaret = null;    // курсор внутри числа: позиция в entryDigits (null — в конце)
 let sumParts = [];        // «лента» калькулятора: [{v, op}] — op ('+'/'×') связывает v со следующим числом
 let opMode = '+';         // текущий оператор кнопки: '+' или '×' (переключается долгим нажатием)
 let entryCurOverride = null; // валюта, выбранная барабаном для ЭТОЙ записи (null — текущая)
@@ -692,10 +702,55 @@ export function renderHome(root) {
     const s = (parseInt(ip || '0', 10) || 0).toLocaleString(locale());
     return digits.indexOf('.') >= 0 ? s + decSep() + (fp || '') : s;
   };
+  // Число рисуем по символам: у каждого — позиция в entryDigits «после него»
+  // (для разделителя разрядов — как у предыдущей цифры). По ним тап ставит
+  // курсор между цифрами, а мигающая черта рисуется в нужном месте.
+  const renderNum = (disp) => {
+    clear(numEl);
+    if (entryCaret != null && entryCaret >= entryDigits.length) entryCaret = null;
+    if (!entryDigits) { numEl.textContent = disp; return; }
+    const ds = decSep();
+    let raw = 0, caretPlaced = entryCaret === 0;
+    if (caretPlaced) numEl.appendChild(el('span.entry-caret', { 'aria-hidden': 'true' }));
+    for (const ch of disp) {
+      if (/\p{Nd}/u.test(ch)) raw++;
+      else if (ch === ds && entryDigits.indexOf('.') >= 0 && raw === entryDigits.indexOf('.')) raw++;
+      numEl.appendChild(el('span.entry-ch', { text: ch, 'data-after': raw }));
+      if (!caretPlaced && entryCaret != null && raw === entryCaret) {
+        numEl.appendChild(el('span.entry-caret', { 'aria-hidden': 'true' }));
+        caretPlaced = true;
+      }
+    }
+  };
+  // Тап (или ведение пальцем) по числу — курсор в ближайший промежуток между
+  // символами. Тап правее последней цифры — курсор снова в конце (скрыт).
+  const caretFromX = (x) => {
+    const chs = [...numEl.querySelectorAll('.entry-ch')];
+    if (!chs.length) return;
+    let pos = 0;
+    for (const c of chs) {
+      const r = c.getBoundingClientRect();
+      if (x > r.left + r.width / 2) pos = Number(c.dataset.after); else break;
+    }
+    const next = pos >= entryDigits.length ? null : pos;
+    if (next !== entryCaret) { entryCaret = next; renderAmount(); }
+  };
+  let caretDrag = false;
+  // Тап по всему табло суммы (кроме барабана валюты): левее/правее числа —
+  // курсор в начало/конец.
+  amountEl.addEventListener('pointerdown', (e) => {
+    if (!entryDigits || drum.el.contains(e.target)) return;
+    caretDrag = true; caretFromX(e.clientX);
+  });
+  amountEl.addEventListener('pointermove', (e) => { if (caretDrag) caretFromX(e.clientX); });
+  const endCaretDrag = () => { caretDrag = false; };
+  amountEl.addEventListener('pointerup', endCaretDrag);
+  amountEl.addEventListener('pointercancel', endCaretDrag);
+  amountEl.addEventListener('pointerleave', endCaretDrag);
   const renderAmount = () => {
     const disp = dispOf(entryDigits);
     const full = disp + ' ' + symOf(entryCur());
-    numEl.textContent = disp;
+    renderNum(disp);
     // Подгоняем размер, чтобы длинные суммы (до 8 цифр) не переносились и знак
     // валюты оставался в строке (не уходил вниз и не наезжал на «+»).
     const L = full.length;
@@ -715,16 +770,43 @@ export function renderHome(root) {
   // --- Клавиатура (без подтверждения — запись по тапу на категорию).
   // Точка «.» слева от нуля — для дробных сумм (до 2 знаков после точки). ---
   const keypad = el('.entry-keypad');
+  // Нормализация после вставки/удаления в середине: без ведущих нулей
+  // («015» → «15»), «.5» → «0.5»; курсор сдвигается вместе с текстом.
+  const normalizeEntry = () => {
+    let c = entryCaret;
+    while (entryDigits.length > 1 && entryDigits[0] === '0' && entryDigits[1] !== '.') {
+      entryDigits = entryDigits.slice(1); if (c != null) c = Math.max(0, c - 1);
+    }
+    if (entryDigits[0] === '.') { entryDigits = '0' + entryDigits; if (c != null) c++; }
+    if (entryDigits === '0.' && c === 0) c = null;
+    entryCaret = c != null && c < entryDigits.length ? c : null;
+  };
   const pressDigit = (d) => {
-    const dot = entryDigits.indexOf('.');
-    if (dot >= 0 && entryDigits.length - dot - 1 >= 2) return;   // максимум 2 знака после точки
     if (entryDigits.replace('.', '').length >= 8) { rejectInput(); return; }  // не больше 8 цифр
-    entryDigits = (entryDigits === '0' ? '' : entryDigits) + d;
+    const dot = entryDigits.indexOf('.');
+    if (entryCaret == null) {
+      if (dot >= 0 && entryDigits.length - dot - 1 >= 2) return;   // максимум 2 знака после точки
+      entryDigits = (entryDigits === '0' ? '' : entryDigits) + d;
+    } else {
+      // Вставка в позицию курсора (в дробной части — не больше 2 знаков).
+      if (dot >= 0 && entryCaret > dot && entryDigits.length - dot - 1 >= 2) { rejectInput(); return; }
+      entryDigits = entryDigits.slice(0, entryCaret) + d + entryDigits.slice(entryCaret);
+      entryCaret++;
+      normalizeEntry();
+    }
     renderAmount();
   };
   const pressDot = () => {
     if (entryDigits.indexOf('.') >= 0) return;
-    entryDigits = (entryDigits === '' ? '0' : entryDigits) + '.';
+    if (entryCaret == null) {
+      entryDigits = (entryDigits === '' ? '0' : entryDigits) + '.';
+    } else {
+      // Точка в середине: после неё должно остаться не больше 2 цифр.
+      if (entryDigits.length - entryCaret > 2) { rejectInput(); return; }
+      entryDigits = entryDigits.slice(0, entryCaret) + '.' + entryDigits.slice(entryCaret);
+      entryCaret++;
+      normalizeEntry();
+    }
     renderAmount();
   };
   // Кнопка «+»/«×»: складываем/умножаем несколько сумм в одну операцию.
@@ -734,14 +816,21 @@ export function renderHome(root) {
     const v = parseFloat(entryDigits);
     if (!(v > 0)) return;
     sumParts.push({ v, op: opMode });
-    entryDigits = '';
+    entryDigits = ''; entryCaret = null;
     renderAmount();
   };
   // Backspace: одно нажатие — один последний элемент. Сперва цифры набираемого
   // числа; если оно пустое — только оператор, а предыдущее число снова становится
   // набираемым (его можно дальше стирать по цифре или дописать).
   const del = () => {
-    if (entryDigits) entryDigits = entryDigits.slice(0, -1);
+    if (entryDigits && entryCaret != null) {
+      // Курсор внутри числа: стираем цифру слева от него.
+      if (entryCaret === 0) return;
+      entryDigits = entryDigits.slice(0, entryCaret - 1) + entryDigits.slice(entryCaret);
+      entryCaret--;
+      normalizeEntry();
+      if (entryDigits === '0' && entryCaret === 0) { entryDigits = ''; entryCaret = null; }
+    } else if (entryDigits) entryDigits = entryDigits.slice(0, -1);
     else if (sumParts.length) {
       const last = sumParts.pop();
       entryDigits = String(last.v);
@@ -755,7 +844,7 @@ export function renderHome(root) {
     amountEl.classList.add('collapsing');
     if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
     setTimeout(() => {
-      entryDigits = ''; sumParts = []; opMode = '+';
+      entryDigits = ''; entryCaret = null; sumParts = []; opMode = '+';
       applyOpMode();   // кнопка тоже возвращается к «+» (раньше оставалась «×»)
       renderAmount();
       amountEl.classList.remove('collapsing');
@@ -796,7 +885,7 @@ export function renderHome(root) {
     const tail = entryDigits ? (parseFloat(entryDigits) || 0) : null;
     const v = evalTape(sumParts, tail);   // «лента» с учётом × перед +
     if (v <= 0) { amountEl.classList.add('shake'); setTimeout(() => amountEl.classList.remove('shake'), 400); return false; }
-    entryDigits = ''; sumParts = []; opMode = '+';
+    entryDigits = ''; entryCaret = null; sumParts = []; opMode = '+';
     const cat = store.categoryById(categoryId);
     // Валюта операции: выбранная барабаном (явный выбор важнее всего), иначе —
     // своя у категории, иначе — текущая. Барабан после записи — к текущей.
