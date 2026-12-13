@@ -244,6 +244,9 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 .entry-num { line-height: 1.2; }
 /* Курсор внутри суммы: тап по числу ставит его между цифрами (мигает). */
 .entry-num { position: relative; cursor: text; -webkit-user-select: none; user-select: none; }
+/* Пока палец держит курсор — число чуть «приподнимается» (отклик как на iOS). */
+.entry-amount.caret-hold .entry-num, .amount-input.caret-hold { transform: scale(1.04); transition: transform .12s ease; }
+.entry-amount.caret-hold .entry-caret { animation: none; }
 .entry-caret {
   display: inline-block; width: 2px; height: 0.86em; margin: 0 -1px; vertical-align: -0.06em;
   border-radius: 1px; background: currentColor; animation: caretBlink 1s steps(1) infinite;

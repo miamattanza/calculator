@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { el, clear, sheet, field, segmented, toast, confirmDialog, choiceDialog, catIcon, fromTouch } from '../dom.js';
+import { el, clear, sheet, field, segmented, toast, confirmDialog, choiceDialog, catIcon, fromTouch, attachLongPress, inputCaretFromX } from '../dom.js';
 import { money, signedMoney, formatDate, dateISO, addDays, CURRENCIES, roundRate, locale } from '../format.js';
 import { openSearch } from './search.js';
 import { openCategoryEditor, openConverter, openRateDialog } from './settings.js';
@@ -43,6 +43,31 @@ export function openTransactionForm(existing) {
       try { amountInput.setSelectionRange(left, left); } catch (e) {}
     }
     model.amount = amountInput.value;
+  });
+  // Курсор в поле суммы — как на iPhone, но точнее: короткий тап — курсор в
+  // конец числа (и клавиатура); долгое касание (≈0,35 с) — курсор ровно под
+  // пальцем, дальше его можно вести влево-вправо. Системная лупа iOS внутри
+  // одного «слова» (числа) курсор между цифрами не ставила.
+  const placeInputCaret = (x) => {
+    const i = inputCaretFromX(amountInput, x);
+    try { amountInput.setSelectionRange(i, i); } catch (e) {}
+    return i;
+  };
+  let heldCaret = null;
+  attachLongPress(amountInput, {
+    blockNative: true,
+    onFire: (x) => { amountInput.focus(); heldCaret = placeInputCaret(x); amountInput.classList.add('caret-hold'); },
+    onMove: (x) => { heldCaret = placeInputCaret(x); },
+    onEnd: () => {
+      amountInput.classList.remove('caret-hold');
+      amountInput.focus();
+      if (heldCaret != null) { try { amountInput.setSelectionRange(heldCaret, heldCaret); } catch (e) {} }
+    },
+    onTap: () => {
+      amountInput.focus();
+      const n = amountInput.value.length;
+      try { amountInput.setSelectionRange(n, n); } catch (e) {}
+    },
   });
 
   // Символ валюты рядом с суммой — валюты операции (не основной).
@@ -735,18 +760,17 @@ export function renderHome(root) {
     const next = pos >= entryDigits.length ? null : pos;
     if (next !== entryCaret) { entryCaret = next; renderAmount(); }
   };
-  let caretDrag = false;
-  // Тап по всему табло суммы (кроме барабана валюты): левее/правее числа —
-  // курсор в начало/конец.
-  amountEl.addEventListener('pointerdown', (e) => {
-    if (!entryDigits || drum.el.contains(e.target)) return;
-    caretDrag = true; caretFromX(e.clientX);
+  // Как на iPhone: курсор появляется по чуть более долгому касанию числа
+  // (≈0,35 с, лёгкий щелчок-вибро), затем его можно вести пальцем — свайп
+  // страниц в это время не срабатывает. Короткий тап убирает курсор в конец.
+  // Барабан валюты не затрагивается.
+  attachLongPress(amountEl, {
+    filter: (tg) => !drum.el.contains(tg),
+    onFire: (x) => { if (entryDigits) { amountEl.classList.add('caret-hold'); caretFromX(x); } },
+    onMove: (x) => { if (entryDigits) caretFromX(x); },
+    onEnd: () => amountEl.classList.remove('caret-hold'),
+    onTap: () => { if (entryCaret != null) { entryCaret = null; renderAmount(); } },
   });
-  amountEl.addEventListener('pointermove', (e) => { if (caretDrag) caretFromX(e.clientX); });
-  const endCaretDrag = () => { caretDrag = false; };
-  amountEl.addEventListener('pointerup', endCaretDrag);
-  amountEl.addEventListener('pointercancel', endCaretDrag);
-  amountEl.addEventListener('pointerleave', endCaretDrag);
   const renderAmount = () => {
     const disp = dispOf(entryDigits);
     const full = disp + ' ' + symOf(entryCur());

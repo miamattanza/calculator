@@ -271,3 +271,88 @@ export function segmented(options, value, onChange) {
   });
   return wrap;
 }
+
+
+// Долгое касание (как на iPhone): через delay мс без сдвига пальца срабатывает
+// onFire(x), дальше палец ведёт onMove(x) (прокрутка и свайпы страниц в это
+// время блокируются), отпускание — onEnd(). Короткое касание без сдвига —
+// onTap(). blockNative — отменить системное поведение касания (для поля
+// ввода: своя установка курсора вместо системной лупы и выделения).
+export function attachLongPress(node, { delay = 350, onFire, onMove, onEnd, onTap, blockNative = false, filter } = {}) {
+  let timer = null, fired = false, moved = false, sx = 0, sy = 0, active = false;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  const begin = (x, y) => {
+    active = true; fired = false; moved = false; sx = x; sy = y; cancel();
+    timer = setTimeout(() => {
+      timer = null; fired = true;
+      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+      onFire && onFire(sx, sy);
+    }, delay);
+  };
+  const track = (x, y, e) => {
+    if (!active) return;
+    if (fired) {
+      if (e) { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }
+      onMove && onMove(x, y);
+    } else if (Math.hypot(x - sx, y - sy) > 8) { moved = true; cancel(); }
+  };
+  const finish = (e) => {
+    if (!active) return;
+    active = false; cancel();
+    if (fired) { if (e && e.cancelable) e.preventDefault(); onEnd && onEnd(); }
+    else if (!moved) onTap && onTap(e);
+  };
+  // Слушатели движения вешаем на сам элемент под пальцем: если его заменит
+  // перерисовка (курсор между цифрами), события касания всё равно приходят
+  // к исходному узлу — иначе после первой перерисовки палец «терялся».
+  node.addEventListener('touchstart', (e) => {
+    if (filter && !filter(e.target)) return;
+    if (blockNative && e.cancelable) e.preventDefault();
+    const tg = e.target;
+    const tm = (ev) => { const p = ev.changedTouches[0]; track(p.clientX, p.clientY, ev); };
+    const done = () => { tg.removeEventListener('touchmove', tm); tg.removeEventListener('touchend', te); tg.removeEventListener('touchcancel', tc); };
+    const te = (ev) => { done(); finish(ev); };
+    const tc = () => { done(); const f = fired; active = false; cancel(); if (f && onEnd) onEnd(); };
+    tg.addEventListener('touchmove', tm, { passive: false });
+    tg.addEventListener('touchend', te, { passive: false });
+    tg.addEventListener('touchcancel', tc, { passive: true });
+    const p = e.changedTouches[0]; begin(p.clientX, p.clientY);
+  }, { passive: !blockNative });
+  if (!blockNative) {
+    node.addEventListener('mousedown', (e) => {
+      if (fromTouch() || (filter && !filter(e.target))) return;
+      begin(e.clientX, e.clientY);
+      const mm = (ev) => track(ev.clientX, ev.clientY, ev);
+      const mu = (ev) => { finish(ev); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
+      window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+    });
+  }
+}
+
+// Позиция курсора в поле ввода по координате X пальца: ширины символов
+// меряем тем же шрифтом (canvas), учитываем выравнивание и прокрутку поля.
+let measureCtx = null;
+export function inputCaretFromX(input, x) {
+  const v = input.value || '';
+  if (!v) return 0;
+  const cs = getComputedStyle(input);
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+  measureCtx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const ls = parseFloat(cs.letterSpacing) || 0;
+  const w = (str) => measureCtx.measureText(str).width + ls * str.length;
+  const r = input.getBoundingClientRect();
+  const left = r.left + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0);
+  const right = r.right - (parseFloat(cs.borderRightWidth) || 0) - (parseFloat(cs.paddingRight) || 0);
+  const total = w(v);
+  const rtl = cs.direction === 'rtl';
+  const al = cs.textAlign;
+  const alignRight = al === 'right' || (al === 'end' && !rtl) || (al === 'start' && rtl);
+  let start = alignRight ? right - total : al === 'center' ? (left + right - total) / 2 : left;
+  if (total > right - left) start = alignRight ? right - total + (input.scrollWidth - input.clientWidth - input.scrollLeft) : left - input.scrollLeft;
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i <= v.length; i++) {
+    const d = Math.abs(start + w(v.slice(0, i)) - x);
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
