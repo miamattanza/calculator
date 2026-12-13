@@ -202,7 +202,23 @@ export function openSearch(initial = {}) {
   }
 
   run();
-  const modal = sheet(initial.title || t('search'), body, { full: true });
+  // Список обновляется сразу после любого изменения данных (правка суммы,
+  // категории, даты, удаление, избранное) — без закрытия и повторного
+  // открытия истории. Позиция прокрутки сохраняется.
+  let pending = false;
+  const unsub = store.subscribe(() => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      if (!body.isConnected) return;
+      const scroller = body.closest('.sheet-body');
+      const top = scroller ? scroller.scrollTop : 0;
+      run();
+      if (scroller) scroller.scrollTop = top;
+    });
+  });
+  const modal = sheet(initial.title || t('search'), body, { full: true, onClose: unsub });
   setTimeout(() => queryInput.focus(), 300);
 }
 
