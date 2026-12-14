@@ -131,27 +131,46 @@ export function openTransactionForm(existing) {
   }
   renderCategories();
 
-  // Дата: слева — кнопка «относительного дня», справа — сама дата (тап
-  // открывает календарь). Кнопка показывает, КАКОЙ день выбран сейчас
-  // (Сегодня / Вчера / Позавчера / … / Неделя назад / Завтра), тап — следующий
-  // по кругу: Сегодня → Вчера → … → Неделя назад → Завтра → Сегодня.
-  // Раньше на ней всегда было «Вчера» (как действие), и это читалось как
-  // выбранная дата. При смене дня число в дате слегка «подпрыгивает».
+  // Дата: посередине — сама дата (тап открывает календарь), по бокам — кнопки
+  // «относительного дня»: слева прошлое, справа будущее (см. ниже). Активная
+  // кнопка показывает, КАКОЙ день выбран сейчас. При смене дня число в дате
+  // слегка «подпрыгивает».
   const offsetOf = (iso) => daysBetween(iso, dateISO());   // >0 — прошлое, <0 — будущее
   const dayText = el('span.date-day');
   const restText = el('span.date-rest');
   const dateCaret = el('span.date-caret', { 'aria-hidden': 'true', text: '▾' });
   const nativeDate = el('input.date-native', { type: 'date', value: model.date, 'aria-label': t('date') });
   const dateDisp = el('.date-disp', {}, [dayText, restText, dateCaret]);
+  // Зеркальная пара кнопок: слева — прошлое (Сегодня → Вчера → … → Неделя
+  // назад → Сегодня), справа — будущее (Завтра → Послезавтра → … → Через неделю
+  // → Сегодня). Активна (подсвечена) та, на чьей «стороне» выбранная дата;
+  // вторая — нейтральная: слева «Сегодня» (вернуться), справа «Завтра».
   const relBtn = el('button.date-rel', { type: 'button' });
+  const futBtn = el('button.date-rel.date-rel-fut', { type: 'button' });
   const futureHint = el('.date-future-hint', { text: t('pending_hint') });
+  // Одно длинное слово («Послезавтра», «Aujourd’hui») не переносится — плавно
+  // уменьшаем шрифт, пока подпись не уляжется в кнопку (не меньше 11px).
+  const fitBtn = (b) => {
+    b.style.fontSize = '';
+    if (!b.isConnected || !b.clientWidth) return;
+    let fs = parseFloat(getComputedStyle(b).fontSize) || 14;
+    while ((b.scrollWidth > b.clientWidth + 0.5 || b.scrollHeight > b.clientHeight + 0.5) && fs > 11) { fs -= 0.5; b.style.fontSize = fs + 'px'; }
+  };
   const renderDate = (bump) => {
     const d = new Date(model.date + 'T00:00:00');
     dayText.textContent = String(d.getDate());
-    restText.textContent = ' ' + formatDate(model.date, { month: 'short', year: 'numeric' });
-    relBtn.textContent = relDayText(offsetOf(model.date));
-    const future = model.date > dateISO();
-    relBtn.classList.toggle('future', future);
+    // Год — только если не текущий: дата между двумя кнопками должна умещаться
+    // в одну строку даже на узком экране.
+    const sameYear = model.date.slice(0, 4) === dateISO().slice(0, 4);
+    restText.textContent = formatDate(model.date, sameYear ? { month: 'short' } : { month: 'short', year: 'numeric' });
+    const n = offsetOf(model.date);
+    const future = n < 0;
+    relBtn.textContent = future ? t('today') : relDayText(n);
+    futBtn.textContent = future ? relDayText(n) : t('tomorrow');
+    fitBtn(relBtn); fitBtn(futBtn);
+    relBtn.classList.toggle('idle', future);
+    futBtn.classList.toggle('idle', !future);
+    futBtn.classList.toggle('future', future);
     futureHint.style.display = future ? '' : 'none';
     if (bump) { dayText.classList.remove('bump'); void dayText.offsetWidth; dayText.classList.add('bump'); }
   };
@@ -163,16 +182,24 @@ export function openTransactionForm(existing) {
   };
   nativeDate.addEventListener('input', onNativeDate);
   nativeDate.addEventListener('change', onNativeDate);
-  relBtn.addEventListener('click', () => {
-    const n = offsetOf(model.date);
-    const next = n >= 0 && n < 7 ? n + 1 : n === 7 ? -1 : 0;
-    const iso = addDays(dateISO(), -next);
+  const setOffset = (back) => {
+    const iso = addDays(dateISO(), -back);
     model.date = iso; nativeDate.value = iso;
     renderDate(true);
+  };
+  relBtn.addEventListener('click', () => {
+    const n = offsetOf(model.date);
+    setOffset(n >= 0 && n < 7 ? n + 1 : 0);
+  });
+  futBtn.addEventListener('click', () => {
+    const ahead = -offsetOf(model.date);
+    setOffset(-(ahead >= 1 && ahead < 7 ? ahead + 1 : ahead >= 7 ? 0 : 1));
   });
   renderDate(false);
+  // Подгонка шрифта возможна только когда форма уже на экране.
+  requestAnimationFrame(() => { fitBtn(relBtn); fitBtn(futBtn); });
   const dateControl = el('.date-block', {}, [
-    el('.date-control', {}, [relBtn, el('.date-field', {}, [dateDisp, nativeDate])]),
+    el('.date-control', {}, [relBtn, el('.date-field', {}, [dateDisp, nativeDate]), futBtn]),
     futureHint,
   ]);
 
@@ -1800,6 +1827,8 @@ export function relDayText(n) {
   if (n === 2) return t('day_before_yesterday');
   if (n === 7) return t('week_ago');
   if (n === -1) return t('tomorrow');
+  if (n === -2) return t('day_after_tomorrow');
+  if (n === -7) return t('in_week');
   if (n < 0) return t('in_days', { n: -n, d: daysWord(-n) });
   if (store.getState().settings.language === 'ru') return n + ' ' + daysWord(n) + ' назад';
   return t('days_ago').replace('%n', String(n));
