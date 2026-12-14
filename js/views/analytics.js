@@ -4,7 +4,7 @@
 import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { el, clear, segmented, field, rowCols, catIcon } from '../dom.js';
-import { money, dateISO, addDays } from '../format.js';
+import { money, dateISO, addDays, formatDate } from '../format.js';
 import { donut, groupedBars } from '../charts.js';
 
 let period = 'month';
@@ -15,7 +15,9 @@ let customTo = dateISO();
 export function renderAnalytics(root) {
   clear(root);
   const base = store.baseCurrency();
-  const [from, to] = period === 'custom' ? [customFrom, customTo] : store.periodRange(period);
+  const rolling = !!store.getState().settings.analyticsRolling;
+  const [from, to] = period === 'custom' ? [customFrom, customTo]
+    : rolling ? store.rollingRange(period) : store.periodRange(period);
 
   root.appendChild(el('.screen-title', { text: t('analytics_title') }));
 
@@ -25,6 +27,16 @@ export function renderAnalytics(root) {
     { value: 'year', label: t('period_year') },
     { value: 'custom', label: t('period_custom') },
   ], period, (v) => { period = v; renderAnalytics(root); })]));
+
+  // Методика подсчёта: календарный период (неделя с понедельника, месяц с 1-го,
+  // год с 1 января) или скользящий — последние 7 дней / месяц / год до сегодня.
+  if (period !== 'custom') {
+    root.appendChild(el('.period-bar.period-mode', {}, [segmented([
+      { value: false, label: t('cur_' + period) },
+      { value: true, label: t('last_' + period) },
+    ], rolling, async (v) => { await store.setSetting('analyticsRolling', v); renderAnalytics(root); })]));
+    root.appendChild(el('.period-range', { text: rangeText(from, to) }));
+  }
 
   // Для «Выбранного периода» — поля дат начала и конца.
   if (period === 'custom') {
@@ -98,6 +110,15 @@ export function renderAnalytics(root) {
     el('.legend-row', {}, [el('.legend-dot.expense'), el('.legend-name', { text: t('expense') })]),
   ]));
   root.appendChild(trendCard);
+}
+
+// «8 – 14 декабря 2026 г.» — какие именно даты попали в выборку.
+function rangeText(from, to) {
+  const short = { day: 'numeric', month: 'short' };
+  const sameYear = from.slice(0, 4) === to.slice(0, 4);
+  const a = formatDate(from + 'T00:00:00', sameYear ? short : { ...short, year: 'numeric' });
+  const b = formatDate(to + 'T00:00:00', { ...short, year: 'numeric' });
+  return `${a} – ${b}`;
 }
 
 function monthShort(iso) {

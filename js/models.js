@@ -1,6 +1,6 @@
 // models.js — фабрики сущностей и данные по умолчанию.
 
-export const APP_VERSION = '2.14';
+export const APP_VERSION = '2.15';
 
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -119,7 +119,8 @@ export const DEFAULT_SETTINGS = {
   sumPlusLeft: false,   // кнопка «+» (сложение сумм) слева (над «1») вместо справа (над «3»)
   soundFeedback: false, // звуковой сигнал при записи операции (вибро — всегда)
   pendingVisual: 'wave', // вид напоминания о наступивших запланированных: 'wave' (волна) | 'glow' (подсветка)
-  pendingSound: true,   // звуковой сигнал, когда приложение спрашивает «Записать?»
+  pendingSound: true,
+  analyticsRolling: false, // аналитика: false — календарный период (с понедельника/1-го числа), true — последние 7 дней/месяц/год   // звуковой сигнал, когда приложение спрашивает «Записать?»
   langChosen: false,    // выбран ли язык при первом запуске
   onboarded: false,     // показан ли вводный тур
   background: 'none',   // фоновый паттерн ('none' | id | 'custom')

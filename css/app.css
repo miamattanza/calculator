@@ -428,6 +428,9 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 
 /* ---- Сегмент-контрол ---- */
 .period-bar { margin-bottom: 14px; }
+.period-bar.period-mode { margin-top: -6px; margin-bottom: 6px; }
+.period-mode .seg { padding-top: 5px; padding-bottom: 5px; }
+.period-range { text-align: center; font-size: 13px; color: var(--text-3); margin: 0 0 14px; font-variant-numeric: tabular-nums; }
 .segmented {
   display: flex; background: var(--fill); border-radius: 9px; padding: 2px; gap: 2px;
 }

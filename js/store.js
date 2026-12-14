@@ -462,6 +462,18 @@ export function periodRange(period, anchor = dateISO()) {
   return [from, to];
 }
 
+// «Скользящий» период: последние 7 дней / месяц / год, заканчивая anchor
+// (включительно) — независимо от дня недели и числа месяца.
+export function rollingRange(period, anchor = dateISO()) {
+  const d = new Date(anchor + 'T00:00:00');
+  const y = d.getFullYear(), m = d.getMonth(), day = d.getDate();
+  let start;
+  if (period === 'week') return [addDays(anchor, -6), anchor];
+  if (period === 'year') start = new Date(y - 1, m, Math.min(day, new Date(y - 1, m + 1, 0).getDate()));
+  else start = new Date(y, m - 1, Math.min(day, new Date(y, m, 0).getDate())); // month
+  return [addDays(dateISO(start), 1), anchor];
+}
+
 // Операции, которые учитываются в балансе/итогах: без ждущих подтверждения.
 function counted() { return state.transactions.filter((t) => !t.pending); }
 
