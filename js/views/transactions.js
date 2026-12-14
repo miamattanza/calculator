@@ -592,6 +592,30 @@ function playSaveSound() {
 }
 
 // Короткий сигнал отказа (низкий «бип»), когда ввод отклонён (лимит цифр).
+// Мягкий двухтоновый «динь-дон» — напоминание о запланированной операции.
+// На iPhone звук возможен только после первого касания экрана в этом сеансе
+// (ограничение iOS); вибрацию Safari на iPhone не поддерживает.
+export function playReminderSound() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    _audioCtx = _audioCtx || new AC();
+    const ctx = _audioCtx;
+    if (ctx.state === 'suspended') ctx.resume();
+    const now = ctx.currentTime;
+    [[880, 0], [660, 0.18]].forEach(([f, dt]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(f, now + dt);
+      o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.0001, now + dt);
+      g.gain.exponentialRampToValueAtTime(0.16, now + dt + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.55);
+      o.start(now + dt); o.stop(now + dt + 0.6);
+    });
+  } catch (e) { /* звук недоступен — не критично */ }
+  if (navigator.vibrate) { try { navigator.vibrate([12, 60, 12]); } catch (e) {} }
+}
+
 function playRejectSound() {
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -667,6 +691,17 @@ export function renderHome(root) {
       el('.hb-label', { text: t('balance') }),
       el('.hb-value', { text: money(Math.round(store.currentBalance()), base) }),
     );
+    // Значок 🕓 с числом наступивших, но не подтверждённых операций (их суммы в
+    // балансе ещё нет). Тап — снова спросить «Записать?».
+    const due = store.duePending().length;
+    if (due) {
+      const badge = el('button.hb-due', { type: 'button', 'aria-label': t('pending_badge_t', { n: due }), title: t('pending_badge_t', { n: due }) }, [
+        el('span', { 'aria-hidden': 'true', text: '🕓' }), el('span.hb-due-n', { text: String(due) }),
+      ]);
+      badge.classList.add(store.getState().settings.pendingVisual === 'glow' ? 'rem-glow' : 'rem-wave');
+      badge.addEventListener('click', (e) => { e.stopPropagation(); promptDuePending(); });
+      headBalance.appendChild(badge);
+    }
     // Тап по балансу → «Аналитика» (быстрый доступ к статистике из шапки).
     headBalance.classList.add('tappable');
     headBalance.onclick = () => document.dispatchEvent(new CustomEvent('go-section', { detail: 'analytics' }));
@@ -1404,7 +1439,7 @@ function renderRow(trx, base) {
   const iconNode = archived
     ? el('.trx-icon-wrap', {}, [catIcon(cat, 'trx-icon'), el('.trx-archived-dot', { 'aria-label': t('archived_category') })])
     : catIcon(cat, 'trx-icon');
-  const content = el('.trx-row' + (trx.pending ? '.pending' : ''), {}, [
+  const content = el('.trx-row' + pendingClass(trx), {}, [
     iconNode,
     el('.trx-main', {}, [
       el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
@@ -1636,6 +1671,14 @@ export function relDayText(n) {
 
 // ---- Запланированные операции (дата в будущем) ----------------------------
 
+// Классы строки: .pending (полупрозрачная, не в балансе); когда её день настал —
+// .due и вид напоминания из настроек: .rem-wave (волна) или .rem-glow (подсветка).
+export function pendingClass(trx) {
+  if (!trx.pending) return '';
+  if (trx.date > dateISO()) return '.pending';
+  return '.pending.due.' + (store.getState().settings.pendingVisual === 'glow' ? 'rem-glow' : 'rem-wave');
+}
+
 // Строка-пометка под названием: «Запланировано · Завтра»; когда день настал —
 // кнопка «✓ Записать».
 export function pendingNode(trx) {
@@ -1681,6 +1724,7 @@ export async function promptDuePending() {
   if (document.querySelector('.tour-overlay, .onboard-backdrop, .alert-backdrop')) return;
   pendingAsking = true;
   try {
+    if (store.duePending().length && store.getState().settings.pendingSound !== false) playReminderSound();
     const seen = new Set();
     for (;;) {
       const next = store.duePending().find((x) => !seen.has(x.id));

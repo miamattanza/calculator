@@ -6,7 +6,7 @@ import { t } from '../i18n.js';
 import { el, clear, sheet, field, rowCols, catIcon, toggle } from '../dom.js';
 import { money, signedMoney, CURRENCIES, dateISO, daysBetween } from '../format.js';
 import { daysWord } from './forecast.js';
-import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode } from './transactions.js';
+import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, pendingClass } from './transactions.js';
 
 export function openSearch(initial = {}) {
   const base = store.baseCurrency();
@@ -192,7 +192,7 @@ export function openSearch(initial = {}) {
 
   function row(trx) {
     const cat = store.categoryById(trx.categoryId);
-    const row = el('.trx-row' + (trx.pending ? '.pending' : ''), {}, [
+    const row = el('.trx-row' + pendingClass(trx), {}, [
       catIcon(cat, 'trx-icon'),
       el('.trx-main', {}, [
         el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),

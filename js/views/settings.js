@@ -3,7 +3,8 @@
 
 import * as store from '../store.js';
 import { t, availableLangs, LANG_NAMES } from '../i18n.js';
-import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, rowCols, swipeDeleteRow, fromTouch } from '../dom.js';
+import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, rowCols, swipeDeleteRow, fromTouch, segmented } from '../dom.js';
+import { playReminderSound } from './transactions.js';
 import { CURRENCIES, currencyFlag } from '../format.js';
 import { updateRates, ensureRate, preciseRate, localCurrency } from '../rates.js';
 import { APP_VERSION } from '../models.js';
@@ -109,6 +110,21 @@ export function renderSettings(root, rerenderApp) {
     await store.setSetting('soundFeedback', checked);
   });
 
+  // Напоминание о наступивших запланированных операциях: вид + звук.
+  const pendingSeg = segmented([
+    { value: 'wave', label: t('pending_wave') },
+    { value: 'glow', label: t('pending_glow') },
+  ], s.pendingVisual === 'glow' ? 'glow' : 'wave', async (v) => { await store.setSetting('pendingVisual', v); });
+  const pendingSoundToggle = toggle(s.pendingSound !== false, async (checked) => {
+    await store.setSetting('pendingSound', checked);
+    if (checked) playReminderSound();   // сразу слышно, как звучит
+  });
+  const pendingGroup = el('.settings-group', {}, [
+    el('.setting-row.setting-row-seg', {}, [pendingSeg]),
+    settingRow(t('pending_sound'), pendingSoundToggle),
+    el('.setting-hint', { text: t('pending_rem_hint') }),
+  ]);
+
   const displayGroup = el('.settings-group', {}, [
     settingRow(t('split_history'), splitToggle),
     el('.setting-hint', { text: t('split_history_hint') }),
@@ -136,6 +152,8 @@ export function renderSettings(root, rerenderApp) {
 
   root.appendChild(el('.group-caption', { text: t('display') }));
   root.appendChild(displayGroup);
+  root.appendChild(el('.group-caption', { text: t('pending_rem') }));
+  root.appendChild(pendingGroup);
 
   // Категории
   root.appendChild(el('.settings-group', {}, [

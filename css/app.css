@@ -1240,6 +1240,36 @@ body.modal-open { overflow: hidden; }
    Полупрозрачные, в баланс не входят; в свой день — «Ждёт подтверждения»
    и кнопка «Записать» (кнопка — непрозрачная). */
 .trx-row.pending > :not(.trx-main), .trx-row.pending .trx-main > :not(.trx-pending) { opacity: .45; }
+/* Наступившая, но не подтверждённая операция — напоминание (вид — в Настройках).
+   Волна: содержимое плавно «дышит» (затухает и проявляется), по строке
+   пробегает мягкая световая волна. Подсветка: цветной фон и полоса слева. */
+.trx-row.due { position: relative; overflow: hidden; }
+.trx-row.due.rem-wave > :not(.trx-main), .trx-row.due.rem-wave .trx-main > :not(.trx-pending) { animation: pendBreath 2.4s ease-in-out infinite; }
+.trx-row.due.rem-wave::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 0%, color-mix(in srgb, var(--accent) 16%, transparent) 45%, transparent 75%);
+  transform: translateX(-100%); animation: pendSweep 2.4s ease-in-out infinite;
+}
+@keyframes pendBreath { 0%, 100% { opacity: .3; } 50% { opacity: .95; } }
+@keyframes pendSweep { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(100%); } }
+.trx-row.due.rem-glow { background: color-mix(in srgb, var(--accent) 12%, var(--card)); box-shadow: inset 4px 0 0 var(--accent); }
+.trx-row.due.rem-glow > :not(.trx-main), .trx-row.due.rem-glow .trx-main > :not(.trx-pending) { opacity: .75; }
+@media (prefers-reduced-motion: reduce) {
+  .trx-row.due.rem-wave > *, .trx-row.due.rem-wave .trx-main > *, .trx-row.due.rem-wave::after, .hb-due.rem-wave { animation: none !important; }
+}
+/* Значок на балансе: «🕓 1» — есть наступившие неподтверждённые операции. */
+#head-balance { position: relative; }
+.hb-due {
+  position: absolute; top: -8px; right: -10px; display: inline-flex; align-items: center; gap: 2px;
+  padding: 1px 6px 1px 4px; border: none; border-radius: 999px; font-size: 11px; font-weight: 800; line-height: 16px;
+  color: #fff; background: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 2;
+}
+.hb-due span:first-child { font-size: 10px; }
+.hb-due.rem-wave { animation: dueBadge 2.4s ease-in-out infinite; }
+@keyframes dueBadge { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 50% { transform: scale(1.08); box-shadow: 0 0 0 6px transparent; } }
+.setting-row-seg { display: block; padding: 10px 14px; }
+.setting-row-seg .segmented { width: 100%; }
+
 .trx-day.pending { opacity: .55; }
 .trx-pending { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--text-3); }
 .trx-pending:not(.due) { opacity: .8; }
