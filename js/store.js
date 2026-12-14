@@ -400,6 +400,13 @@ export async function saveTransaction(data) {
         amount: data.amount != null ? Number(data.amount) : existing.amount,
         rate: data.rate != null ? Number(data.rate) : existing.rate }
     : makeTransaction(data);
+  // Операция на будущую дату — «запланированная»: видна в истории
+  // полупрозрачной, но в баланс, итоги и лимиты не входит, пока в её день
+  // пользователь не подтвердит её («Записать»). Пересчитываем, только когда
+  // дата передана (частичные правки — заметка, избранное — признак не трогают).
+  if (data.date !== undefined) {
+    if (trx.date > dateISO()) trx.pending = true; else delete trx.pending;
+  }
   await db.put('transactions', trx);
   // Первая собственная запись — запоминаем дату один раз (отсчёт для прогноза).
   if (!existing && !trx.sample && !state.settings.firstRecordAt) {
@@ -455,8 +462,44 @@ export function periodRange(period, anchor = dateISO()) {
   return [from, to];
 }
 
+// Операции, которые учитываются в балансе/итогах: без ждущих подтверждения.
+function counted() { return state.transactions.filter((t) => !t.pending); }
+
 export function transactionsInRange(from, to) {
-  return state.transactions.filter((t) => t.date >= from && t.date <= to);
+  return counted().filter((t) => t.date >= from && t.date <= to);
+}
+
+// ---- Запланированные (будущие) операции ---------------------------------
+
+// Ждущие подтверждения операции, чей день уже наступил.
+export function duePending() {
+  const today = dateISO();
+  return state.transactions.filter((t) => t.pending && t.date <= today)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
+}
+
+// «Записать»: операция входит в учёт с датой её дня. Курс иностранной
+// валюты берём актуальный (курс дня оплаты, а не дня, когда её запланировали).
+export async function activatePending(id) {
+  const trx = state.transactions.find((t) => t.id === id);
+  if (!trx) return;
+  delete trx.pending;
+  if (trx.currency && trx.currency !== state.settings.baseCurrency) {
+    const r = rateToBase(trx.currency);
+    if (r > 0) trx.rate = r;
+  }
+  await db.put('transactions', trx);
+  emit();
+}
+
+// «Перенести на завтра»: остаётся запланированной, дата — завтра.
+export async function postponePending(id) {
+  const trx = state.transactions.find((t) => t.id === id);
+  if (!trx) return;
+  trx.date = addDays(dateISO(), 1);
+  trx.pending = true;
+  await db.put('transactions', trx);
+  emit();
 }
 
 export function totals(from, to) {
@@ -471,7 +514,7 @@ export function totals(from, to) {
 // Текущий баланс = все доходы − все расходы за всё время (в базовой валюте).
 export function currentBalance() {
   let bal = 0;
-  for (const t of state.transactions) {
+  for (const t of counted()) {
     bal += t.type === 'income' ? baseAmount(t) : -baseAmount(t);
   }
   return bal;
@@ -501,7 +544,7 @@ export function monthlyTrend(n = 6) {
     buckets.push({ key: monthKey(dateISO(d)), date: dateISO(d), income: 0, expense: 0 });
   }
   const index = new Map(buckets.map((b) => [b.key, b]));
-  for (const t of state.transactions) {
+  for (const t of counted()) {
     const b = index.get(monthKey(t.date));
     if (!b) continue;
     if (t.type === 'income') b.income += baseAmount(t);
@@ -615,18 +658,20 @@ function nextOnOrAfter(p, fromISO) {
 
 // Число дней ведения учёта: от самой ранней операции до сегодня включительно.
 export function dataSpanDays() {
-  if (!state.transactions.length) return 0;
+  const list = counted();
+  if (!list.length) return 0;
   let min = null;
-  for (const t of state.transactions) if (min === null || t.date < min) min = t.date;
+  for (const t of list) if (min === null || t.date < min) min = t.date;
   return Math.max(1, daysBetween(min, dateISO()) + 1);
 }
 
 // Средний дневной чистый поток (доходы−расходы) за ВЕСЬ период ведения учёта:
 // (все доходы − все расходы) ÷ число дней. Чем дольше ведётся учёт, тем точнее.
 export function averageDailyNet() {
-  if (!state.transactions.length) return 0;
+  const list = counted();
+  if (!list.length) return 0;
   let i = 0, o = 0;
-  for (const t of state.transactions) { if (t.type === 'income') i += baseAmount(t); else o += baseAmount(t); }
+  for (const t of list) { if (t.type === 'income') i += baseAmount(t); else o += baseAmount(t); }
   return (i - o) / dataSpanDays();
 }
 
@@ -787,6 +832,14 @@ export async function exportAll() {
 
 export async function importAll(payload) {
   const data = payload && payload.data ? payload.data : payload;
+  // Безопасность импорта: картинка категории — только встроенное изображение
+  // (data:image/…). Ссылки на внешние адреса и прочее отбрасываем — иначе
+  // чужой файл резервной копии мог бы подгружать картинки с посторонних сайтов.
+  if (data && Array.isArray(data.categories)) {
+    for (const c of data.categories) {
+      if (c && c.image != null && !(typeof c.image === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(c.image))) delete c.image;
+    }
+  }
   await db.importAll(data);
   await init();
 }
@@ -796,12 +849,14 @@ export function transactionsToCSV() {
   for (const t of sortedTransactions()) {
     const cat = categoryById(t.categoryId);
     rows.push([
-      t.date, t.type, cat ? categoryName(cat) : '', t.amount, t.currency,
-      t.rate, baseAmount(t).toFixed(2),
-      (t.note || '').replace(/"/g, '""'),
+      t.date, t.type, text(cat ? categoryName(cat) : ''), t.amount, t.currency,
+      t.rate, baseAmount(t).toFixed(2), text(t.note || ''),
     ]);
   }
-  return rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n');
+  return rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+  // Текст пользователя (заметка, название категории), начинающийся с = + - @,
+  // Excel/Numbers выполнил бы как формулу — экранируем апострофом.
+  function text(v) { const x = String(v); return /^[=+\-@\t\r]/.test(x) ? "'" + x : x; }
 }
 
 export async function resetAll({ keepCategories = false } = {}) {

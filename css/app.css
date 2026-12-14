@@ -829,7 +829,7 @@ body.reordering .key-zero .trash-lid { transform: rotate(-42deg); transition-del
 }
 .alert-backdrop.open { opacity: 1; }
 .alert { background: var(--bg-elev); border-radius: 16px; width: 100%; max-width: 280px; overflow: hidden; text-align: center; }
-.alert-msg { padding: 20px 18px; font-size: 15px; line-height: 1.4; }
+.alert-msg { padding: 20px 18px; font-size: 15px; line-height: 1.4; white-space: pre-line; }
 .alert-actions { display: flex; border-top: 0.5px solid var(--sep); }
 .alert-btn { flex: 1; padding: 13px; font-size: 17px; color: var(--accent); }
 .alert-btn.danger { color: var(--red); font-weight: 600; border-left: 0.5px solid var(--sep); }
@@ -1235,3 +1235,18 @@ body.modal-open { overflow: hidden; }
 .cat-pick-all svg { width: 60%; height: 60%; }
 .cat-pick-all-big { background: var(--fill-2) !important; color: var(--text-2); }
 .cat-pick-all-big svg { width: 55%; height: 55%; }
+
+/* ---- Запланированные операции (дата в будущем) ----
+   Полупрозрачные, в баланс не входят; в свой день — «Ждёт подтверждения»
+   и кнопка «Записать» (кнопка — непрозрачная). */
+.trx-row.pending > :not(.trx-main), .trx-row.pending .trx-main > :not(.trx-pending) { opacity: .45; }
+.trx-day.pending { opacity: .55; }
+.trx-pending { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.trx-pending:not(.due) { opacity: .8; }
+.trx-pending-ic { font-size: 11px; }
+.trx-pending.due { color: var(--accent); }
+.trx-pending-btn { white-space: nowrap; margin-left: 0; padding: 4px 12px; border-radius: 999px; border: none; font: inherit; font-weight: 700;
+  color: #fff; background: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+.trx-pending-btn:active { transform: scale(.96); }
+.date-rel.future { background: color-mix(in srgb, var(--accent) 22%, var(--card)); }
+.date-future-hint { margin-top: 8px; font-size: 12.5px; line-height: 1.35; color: var(--text-3); }

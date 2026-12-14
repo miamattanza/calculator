@@ -4,10 +4,11 @@
 import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { el, clear, sheet, field, segmented, toast, confirmDialog, choiceDialog, catIcon, fromTouch, attachLongPress, inputCaretFromX } from '../dom.js';
-import { money, signedMoney, formatDate, dateISO, addDays, CURRENCIES, roundRate, locale } from '../format.js';
+import { money, signedMoney, formatDate, dateISO, addDays, daysBetween, CURRENCIES, roundRate, locale } from '../format.js';
 import { openSearch } from './search.js';
 import { openCategoryEditor, openConverter, openRateDialog } from './settings.js';
 import { ensureRate, wheelCurrencies } from '../rates.js';
+import { daysWord } from './forecast.js';
 
 // ---- Форма операции (переиспользуемая) ----
 
@@ -130,44 +131,50 @@ export function openTransactionForm(existing) {
   }
   renderCategories();
 
-  // Дата: слева — кнопка «относительного дня» (Вчера → Позавчера → 3 дня назад →
-  // … → Неделя назад, по кругу), справа — сама дата (тап открывает календарь).
-  // Обе явно выглядят как нажимаемые. При смене относительного дня число дня в
-  // дате слегка «подпрыгивает».
-  const relState = { n: 0 };
-  const relDayLabel = (n) => {
-    if (n === 1) return t('yesterday');
-    if (n === 2) return t('day_before_yesterday');
-    if (n >= 7) return t('week_ago');
-    const L = store.getState().settings.language;
-    if (L === 'ru') return n + (n <= 4 ? ' дня' : ' дней') + ' назад';
-    return t('days_ago').replace('%n', String(n));
-  };
+  // Дата: слева — кнопка «относительного дня», справа — сама дата (тап
+  // открывает календарь). Кнопка показывает, КАКОЙ день выбран сейчас
+  // (Сегодня / Вчера / Позавчера / … / Неделя назад / Завтра), тап — следующий
+  // по кругу: Сегодня → Вчера → … → Неделя назад → Завтра → Сегодня.
+  // Раньше на ней всегда было «Вчера» (как действие), и это читалось как
+  // выбранная дата. При смене дня число в дате слегка «подпрыгивает».
+  const offsetOf = (iso) => daysBetween(iso, dateISO());   // >0 — прошлое, <0 — будущее
   const dayText = el('span.date-day');
   const restText = el('span.date-rest');
   const dateCaret = el('span.date-caret', { 'aria-hidden': 'true', text: '▾' });
   const nativeDate = el('input.date-native', { type: 'date', value: model.date, 'aria-label': t('date') });
   const dateDisp = el('.date-disp', {}, [dayText, restText, dateCaret]);
-  const relBtn = el('button.date-rel', { type: 'button', text: t('yesterday') });
+  const relBtn = el('button.date-rel', { type: 'button' });
+  const futureHint = el('.date-future-hint', { text: t('pending_hint') });
   const renderDate = (bump) => {
     const d = new Date(model.date + 'T00:00:00');
     dayText.textContent = String(d.getDate());
     restText.textContent = ' ' + formatDate(model.date, { month: 'short', year: 'numeric' });
+    relBtn.textContent = relDayText(offsetOf(model.date));
+    const future = model.date > dateISO();
+    relBtn.classList.toggle('future', future);
+    futureHint.style.display = future ? '' : 'none';
     if (bump) { dayText.classList.remove('bump'); void dayText.offsetWidth; dayText.classList.add('bump'); }
   };
-  nativeDate.addEventListener('change', () => {
-    if (!nativeDate.value) return;
-    model.date = nativeDate.value; relState.n = 0; relBtn.textContent = t('yesterday'); renderDate(true);
-  });
+  // На iPhone выбор в календаре иногда приходит только событием «input»
+  // (без «change») — слушаем оба, иначе выбранная дата не сохранялась.
+  const onNativeDate = () => {
+    if (!nativeDate.value || nativeDate.value === model.date) return;
+    model.date = nativeDate.value; renderDate(true);
+  };
+  nativeDate.addEventListener('input', onNativeDate);
+  nativeDate.addEventListener('change', onNativeDate);
   relBtn.addEventListener('click', () => {
-    relState.n = relState.n >= 7 ? 1 : relState.n + 1;
-    const iso = addDays(dateISO(), -relState.n);
+    const n = offsetOf(model.date);
+    const next = n >= 0 && n < 7 ? n + 1 : n === 7 ? -1 : 0;
+    const iso = addDays(dateISO(), -next);
     model.date = iso; nativeDate.value = iso;
-    relBtn.textContent = relDayLabel(relState.n);
     renderDate(true);
   });
   renderDate(false);
-  const dateControl = el('.date-control', {}, [relBtn, el('.date-field', {}, [dateDisp, nativeDate])]);
+  const dateControl = el('.date-block', {}, [
+    el('.date-control', {}, [relBtn, el('.date-field', {}, [dateDisp, nativeDate])]),
+    futureHint,
+  ]);
 
   // Заметка
   const noteInput = el('input.select', { type: 'text', placeholder: t('note_ph'), value: model.note });
@@ -1397,11 +1404,12 @@ function renderRow(trx, base) {
   const iconNode = archived
     ? el('.trx-icon-wrap', {}, [catIcon(cat, 'trx-icon'), el('.trx-archived-dot', { 'aria-label': t('archived_category') })])
     : catIcon(cat, 'trx-icon');
-  const content = el('.trx-row', {}, [
+  const content = el('.trx-row' + (trx.pending ? '.pending' : ''), {}, [
     iconNode,
     el('.trx-main', {}, [
       el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
       trx.note ? el('.trx-note', { text: trx.note }) : null,
+      pendingNode(trx),
     ]),
     trxAmountNode(trx),
   ]);
@@ -1579,9 +1587,12 @@ export function wrapSwipeRow(content, trx) {
 // Линии делят полосу по золотому сечению: средняя длиннее крайних в φ≈1,618
 // раза (флекс-доли 1 : φ : 1 в CSS). Сумма — итог дня в основной валюте,
 // без копеек (кроме сумм меньше 1), тем же шрифтом и цветом, что и дата.
-export function dayHeader(iso, net, base) {
+export function dayHeader(iso, tot, base) {
+  // tot — итог дня из dayTotals: { net, allPending } (или просто число).
+  const net = typeof tot === 'number' ? tot : (tot ? tot.net : 0);
+  const faded = !!(tot && tot.allPending);   // день только из запланированных
   const r = Math.abs(net) > 0 && Math.abs(net) < 1 ? Math.round(net * 100) / 100 : Math.round(net);
-  return el('.trx-day', {}, [
+  return el('.trx-day' + (faded ? '.pending' : ''), {}, [
     el('span.trx-day-line'),
     el('span.trx-day-label', { text: dayLabel(iso) }),
     el('span.trx-day-line.mid'),
@@ -1591,16 +1602,91 @@ export function dayHeader(iso, net, base) {
 }
 
 // Итоги по дням (доходы со знаком «+», расходы со знаком «−»).
+// День только из запланированных операций — заголовок тоже полупрозрачный.
 export function dayTotals(items) {
   const m = new Map();
-  for (const trx of items) m.set(trx.date, (m.get(trx.date) || 0) + store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1));
+  for (const trx of items) {
+    const d = m.get(trx.date) || { net: 0, allPending: true };
+    d.net += store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1);
+    if (!trx.pending) d.allPending = false;
+    m.set(trx.date, d);
+  }
   return m;
 }
 
 export function dayLabel(iso) {
   const today = dateISO();
-  const y = dateISO(new Date(Date.now() - 86400000));
   if (iso === today) return t('today');
-  if (iso === y) return t('yesterday');
+  if (iso === addDays(today, -1)) return t('yesterday');
+  if (iso === addDays(today, 1)) return t('tomorrow');
   return formatDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+// Относительный день по смещению от сегодня (n > 0 — прошлое, n < 0 — будущее).
+export function relDayText(n) {
+  if (n === 0) return t('today');
+  if (n === 1) return t('yesterday');
+  if (n === 2) return t('day_before_yesterday');
+  if (n === 7) return t('week_ago');
+  if (n === -1) return t('tomorrow');
+  if (n < 0) return t('in_days', { n: -n, d: daysWord(-n) });
+  if (store.getState().settings.language === 'ru') return n + ' ' + daysWord(n) + ' назад';
+  return t('days_ago').replace('%n', String(n));
+}
+
+// ---- Запланированные операции (дата в будущем) ----------------------------
+
+// Строка-пометка под названием: «Запланировано · Завтра»; когда день настал —
+// кнопка «✓ Записать».
+export function pendingNode(trx) {
+  if (!trx.pending) return null;
+  const n = daysBetween(trx.date, dateISO());
+  if (n < 0) {
+    return el('.trx-pending', {}, [
+      el('span.trx-pending-ic', { 'aria-hidden': 'true', text: '🕓' }),
+      el('span', { text: t('pending_badge') + ' · ' + relDayText(n) }),
+    ]);
+  }
+  const btn = el('button.trx-pending-btn', { type: 'button', text: '✓ ' + t('activate') });
+  btn.addEventListener('click', (e) => { e.stopPropagation(); askPending(trx); });
+  btn.title = t('pending_due');
+  return el('.trx-pending.due', {}, [btn]);
+}
+
+// Вопрос по наступившей запланированной операции. Возвращает выбранное
+// действие ('activate' | 'postpone' | 'delete') или null («Напомнить позже»).
+export async function askPending(trx) {
+  const cat = store.categoryById(trx.categoryId);
+  const sum = money(Number(trx.amount) || 0, trx.currency);
+  const what = (cat ? store.categoryName(cat) : '—') + ' — ' + sum + (trx.note ? ' · ' + trx.note : '');
+  const day = dayLabel(trx.date).toLowerCase();
+  const v = await choiceDialog(t('pending_q', { day, what }), [
+    { label: t('activate'), value: 'activate' },
+    { label: t('postpone'), value: 'postpone' },
+    { label: t('delete'), value: 'delete', danger: true },
+    { label: t('remind_later'), value: null },
+  ]);
+  if (v === 'activate') await store.activatePending(trx.id);
+  else if (v === 'postpone') await store.postponePending(trx.id);
+  else if (v === 'delete') await store.deleteTransaction(trx.id);
+  return v;
+}
+
+// Опрос при запуске / возврате в приложение / смене суток: по каждой
+// наступившей запланированной операции — вопрос. «Напомнить позже» —
+// спросим снова при следующем возврате в приложение.
+let pendingAsking = false;
+export async function promptDuePending() {
+  if (pendingAsking) return;
+  if (document.querySelector('.tour-overlay, .onboard-backdrop, .alert-backdrop')) return;
+  pendingAsking = true;
+  try {
+    const seen = new Set();
+    for (;;) {
+      const next = store.duePending().find((x) => !seen.has(x.id));
+      if (!next) break;
+      seen.add(next.id);
+      await askPending(next);
+    }
+  } finally { pendingAsking = false; }
 }

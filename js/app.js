@@ -5,7 +5,7 @@
 import * as store from './store.js';
 import { t, dir, availableLangs, LANG_NAMES } from './i18n.js';
 import { el, clear } from './dom.js';
-import { renderHome } from './views/transactions.js';
+import { renderHome, promptDuePending } from './views/transactions.js';
 import { renderAnalytics } from './views/analytics.js';
 import { renderForecast } from './views/forecast.js';
 import { renderPlanning } from './views/planning.js';
@@ -13,6 +13,7 @@ import { renderBudgets } from './views/budgets.js';
 import { renderSettings, applyTheme, applyBackground, exportJSON } from './views/settings.js';
 import { maybeOnboard } from './onboarding.js';
 import { updateRates } from './rates.js';
+import { dateISO } from './format.js';
 
 // Иконка «Настройки» — та же схематичная шестерёнка, что и в шапке (см. index.html),
 // чтобы в меню и на главном экране значок совпадал.
@@ -206,6 +207,15 @@ async function main() {
   store.repairRates();
   updateRates();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updateRates(); });
+  // Запланированные операции: в их день спрашиваем «Записать?» — при запуске,
+  // при возврате в приложение и при смене суток (если приложение открыто).
+  let dayNow = dateISO();
+  const checkDay = () => {
+    if (dateISO() !== dayNow) { dayNow = dateISO(); renderSection(); }   // «Сегодня/Завтра» в истории
+    if (document.visibilityState === 'visible') promptDuePending();
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(checkDay, 400); });
+  setInterval(checkDay, 60000);
   window.addEventListener('online', () => updateRates());
   // Повторный расчёт после первой раскладки — геометрия экрана к этому моменту
   // окончательная (важно для корректного числа строк на реальных устройствах).
@@ -216,6 +226,7 @@ async function main() {
     openLanguageOnboarding(() => { rerenderAll(); maybeOnboard(); });
   } else {
     maybeOnboard();   // язык уже выбран, но тур ещё не показывали
+    setTimeout(() => promptDuePending(), 700);
   }
 
   // Service Worker для офлайн-работы и установки на домашний экран.

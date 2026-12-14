@@ -6,7 +6,7 @@ import { t } from '../i18n.js';
 import { el, clear, sheet, field, rowCols, catIcon, toggle } from '../dom.js';
 import { money, signedMoney, CURRENCIES, dateISO, daysBetween } from '../format.js';
 import { daysWord } from './forecast.js';
-import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode } from './transactions.js';
+import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode } from './transactions.js';
 
 export function openSearch(initial = {}) {
   const base = store.baseCurrency();
@@ -144,7 +144,9 @@ export function openSearch(initial = {}) {
 
   function run() {
     const list = store.searchTransactions(f);
-    const net = list.reduce((s, trx) => s + store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1), 0);
+    // Запланированные (ещё не подтверждённые) операции видны в списке, но в
+    // итог и среднее за день не входят — как и в балансе.
+    const net = list.reduce((s, trx) => s + (trx.pending ? 0 : store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1)), 0);
     // Итог без копеек; ниже — в среднем за день: сумма найденного / дни
     // использования приложения (с первой записи по сегодня; если задан период
     // в фильтре — по нему, но не раньше первой записи и не позже сегодня).
@@ -190,11 +192,12 @@ export function openSearch(initial = {}) {
 
   function row(trx) {
     const cat = store.categoryById(trx.categoryId);
-    const row = el('.trx-row', {}, [
+    const row = el('.trx-row' + (trx.pending ? '.pending' : ''), {}, [
       catIcon(cat, 'trx-icon'),
       el('.trx-main', {}, [
         el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
         trx.note ? el('.trx-note', { text: trx.note }) : null,
+        pendingNode(trx),
       ]),
       trxAmountNode(trx),
     ]);

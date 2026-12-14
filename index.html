@@ -2,6 +2,11 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
+  <!-- Политика безопасности: код — только из самого приложения (никаких чужих
+       скриптов и встраиваний); сеть — только к трём сервисам курсов валют;
+       картинки — свои, data: и blob: (загруженные иконки категорий). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://open.er-api.com https://cdn.jsdelivr.net https://www.cbr-xml-daily.ru; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#F7F5F2" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#15171C" media="(prefers-color-scheme: dark)">
