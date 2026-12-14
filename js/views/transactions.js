@@ -230,8 +230,9 @@ export function openTransactionForm(existing) {
     const delBtn = el('button.btn-danger', {
       type: 'button', text: t('delete'),
       onClick: async () => {
-        const confirmOn = store.getState().settings.confirmTrxDelete !== false;
-        if (await deleteTrxFlow(existing)) { modal.close(); if (confirmOn) toast(t('delete')); }
+        // Форма закрывается сразу после подтверждения, затем на открывшемся
+        // списке видно, как строка улетает и схлопывается.
+        await deleteTrxFlow(existing, { before: () => { modal.close(); return new Promise((r) => setTimeout(r, 300)); } });
       },
     });
     body.appendChild(delBtn);
@@ -724,16 +725,89 @@ function playRejectSound() {
 // Удаление операции из истории. По умолчанию спрашиваем подтверждение; если
 // в настройках оно выключено — удаляем сразу, а на несколько секунд показываем
 // «Удалено · Отменить» (защита от случайного свайпа). true — удалено.
-export async function deleteTrxFlow(trx) {
-  if (store.getState().settings.confirmTrxDelete !== false) {
-    if (!(await confirmDialog(t('confirm_delete')))) return false;
-    await store.deleteTransaction(trx.id);
-    return true;
-  }
+// opts.before — что сделать после подтверждения, но до анимации (например,
+// закрыть форму, чтобы строку было видно).
+export async function deleteTrxFlow(trx, opts = {}) {
+  const ask = store.getState().settings.confirmTrxDelete !== false;
+  if (ask && !(await confirmDialog(t('confirm_delete')))) return false;
+  if (opts.before) await opts.before();
+  // Строка «улетает» и схлопывается — и только потом операция удаляется из
+  // данных (перерисовка списка совпадает с уже схлопнутым видом, без скачка).
+  await Promise.all(rowsOf(trx.id).map(animateRowOut));
   const copy = { ...trx };
   await store.deleteTransaction(trx.id);
-  actionToast(t('trx_deleted'), t('undo'), () => store.restoreTransaction(copy));
+  if (!ask) {
+    actionToast(t('trx_deleted'), t('undo'), async () => {
+      await store.restoreTransaction(copy);
+      requestAnimationFrame(() => rowsOf(copy.id).forEach(animateRowIn));
+    });
+  }
   return true;
+}
+
+const rowsOf = (id) => [...document.querySelectorAll('.swipe-wrap[data-trx-id]')].filter((n) => n.dataset.trxId === String(id));
+const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+// «Улёт» строки: плашка уходит влево за край с затуханием (красная «Удалить»
+// гаснет), затем строка схлопывается по высоте — следующие плавно поднимаются
+// и пристыковываются к предыдущей. Если это была единственная операция дня —
+// схлопывается вся карточка дня вместе с заголовком.
+function animateRowOut(wrap) {
+  return new Promise((resolve) => {
+    if (!wrap || !wrap.isConnected || !wrap.offsetHeight || reducedMotion()) { resolve(); return; }
+    const content = wrap.querySelector('.swipe-content');
+    const side = [...wrap.querySelectorAll('.swipe-del, .swipe-comment')];
+    const group = wrap.parentElement;
+    const solo = !!(group && group.classList.contains('trx-group') && group.children.length === 1);
+    const prev = solo ? group.previousElementSibling : null;
+    const header = prev && prev.classList.contains('trx-day') ? prev : null;
+    wrap.style.pointerEvents = 'none';
+    // 1) улёт влево (быстрый разгон)
+    if (content) {
+      // Сначала заметно уезжает, гаснет уже «на выходе» (иначе пропадает на месте).
+      content.style.transition = 'transform .28s cubic-bezier(.4,0,.7,.55), opacity .14s ease .14s';
+      content.style.transform = 'translateX(-105%)';
+      content.style.opacity = '0';
+    }
+    side.forEach((n) => { n.style.transition = 'opacity .16s ease'; n.style.opacity = '0'; });
+    // 2) схлопывание по высоте — стартует, пока строка ещё доезжает
+    const collapse = (node) => {
+      const cs = getComputedStyle(node);
+      node.style.height = node.offsetHeight + 'px';
+      node.style.marginTop = cs.marginTop; node.style.marginBottom = cs.marginBottom;
+      node.style.overflow = 'hidden';
+      void node.offsetHeight;
+      node.style.transition = 'height .26s cubic-bezier(.3,.7,.4,1), margin .26s cubic-bezier(.3,.7,.4,1), opacity .2s ease, border-width .26s';
+      node.style.height = '0px'; node.style.marginTop = '0px'; node.style.marginBottom = '0px';
+      node.style.borderBottomWidth = '0px';
+      if (node !== wrap) node.style.opacity = '0';
+    };
+    setTimeout(() => {
+      collapse(solo ? group : wrap);
+      if (header) collapse(header);
+    }, 200);
+    setTimeout(resolve, 200 + 270);
+  });
+}
+
+// Обратное движение для «Отменить»: строка раскрывается по высоте, плашка
+// въезжает слева на своё место.
+function animateRowIn(wrap) {
+  if (!wrap || !wrap.isConnected || reducedMotion()) return;
+  const content = wrap.querySelector('.swipe-content');
+  const h = wrap.offsetHeight;
+  wrap.style.overflow = 'hidden'; wrap.style.height = '0px';
+  if (content) { content.style.transition = 'none'; content.style.transform = 'translateX(-105%)'; content.style.opacity = '0'; }
+  void wrap.offsetHeight;
+  wrap.style.transition = 'height .26s cubic-bezier(.3,.7,.4,1)';
+  wrap.style.height = h + 'px';
+  setTimeout(() => {
+    if (content) {
+      content.style.transition = 'transform .3s cubic-bezier(.2,.8,.3,1), opacity .25s ease';
+      content.style.transform = ''; content.style.opacity = '';
+    }
+  }, 120);
+  setTimeout(() => { wrap.style.height = ''; wrap.style.transition = ''; wrap.style.overflow = ''; if (content) content.style.transition = ''; }, 480);
 }
 
 // Визуальное подтверждение записи: зелёная галочка-пульс в центре нажатой
@@ -1656,7 +1730,7 @@ export function wrapSwipeRow(content, trx) {
   const del = el('button.swipe-del', { type: 'button', text: t('delete') });
   const noteInput = el('input.swipe-note-input', { type: 'text', placeholder: t('note_ph'), value: trx.note || '' });
   const comment = el('.swipe-comment', {}, [noteInput]);
-  const wrap = el('.swipe-wrap', {}, [comment, del, content]);
+  const wrap = el('.swipe-wrap', { dataset: { trxId: String(trx.id) } }, [comment, del, content]);
 
   // Избранное: звёздочка на углу иконки категории (~80% на иконке, чуть выходит
   // за её край). Ставится/снимается двойным тапом по строке.
