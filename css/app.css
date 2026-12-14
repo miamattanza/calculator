@@ -745,8 +745,24 @@ body.reordering .key-zero .trash-lid { transform: rotate(-42deg); transition-del
 /* Плитку подносят к корзине → корзина краснеет (крышка уже открыта).
    Само покраснение — плавное, через --trash-red (см. .key0-back выше). */
 .key-zero.trash-over { z-index: 47; }
+/* Клавиша «⌫» — так же двусторонняя: лицо «⌫», тыл — карандаш (редактирование).
+   Переворачивается вместе с «0» (чуть позже — «волной»), подложка как у клавиш. */
+.key-del { position: relative; perspective: 340px; }
+.key-del .key0-front { font-size: 22px; font-weight: 400; }
+.key-del .key0-back { background: var(--fill); color: color-mix(in srgb, var(--accent) calc(var(--edit-hot, 0) * 100%), var(--text)); }
+.key-del .key0-inner { transition-delay: .06s; }
+.key-del .pencil-ic { width: 33px; height: 35px; overflow: visible; }
+.key-del .pencil-body { transform-origin: 16px 32px; transition: transform .25s ease; }
+.key-del .pencil-line { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .35s ease; }
+body.reordering .key-del { z-index: 47; }
+body.reordering .key-del .key0-inner { transform: rotateY(180deg); }
+/* После переворота карандаш «проводит черту» — как открывается крышка корзины. */
+body.reordering .key-del .pencil-line { stroke-dashoffset: 0; transition-delay: .5s; }
+body.reordering .key-del .pencil-body { transform: translateX(3px); transition-delay: .5s; transition-duration: .35s; }
+/* Плитку поднесли к карандашу — он наклоняется «к письму». */
+.key-del.edit-over .pencil-body { transform: translateX(3px) rotate(-12deg); transition-delay: 0s; }
 @media (prefers-reduced-motion: reduce) {
-  .key0-inner, .key0-back .trash-lid { transition: none; }
+  .key0-inner, .key0-back .trash-lid, .key-del .pencil-body, .key-del .pencil-line { transition: none; }
 }
 .cat-emoji { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 19px; background: color-mix(in srgb, var(--chip, #726B65) 32%, transparent); overflow: hidden; }
 /* Иконка-плитка категории: цветной квадрат + белая иконка из SVG-спрайта.
@@ -1265,10 +1281,10 @@ body.modal-open { overflow: hidden; }
 .trx-row.due.rem-wave > :not(.trx-main), .trx-row.due.rem-wave .trx-main > :not(.trx-pending) { animation: pendBreath 2.4s ease-in-out infinite; }
 .trx-row.due.rem-wave::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(100deg, transparent 0%, color-mix(in srgb, var(--accent) 16%, transparent) 45%, transparent 75%);
+  background: linear-gradient(100deg, transparent 0%, color-mix(in srgb, var(--accent) 30%, transparent) 45%, transparent 75%);
   transform: translateX(-100%); animation: pendSweep 2.4s ease-in-out infinite;
 }
-@keyframes pendBreath { 0%, 100% { opacity: .3; } 50% { opacity: .95; } }
+@keyframes pendBreath { 0%, 100% { opacity: .22; } 50% { opacity: 1; } }
 @keyframes pendSweep { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(100%); } }
 .trx-row.due.rem-glow { background: color-mix(in srgb, var(--accent) 12%, var(--card)); box-shadow: inset 4px 0 0 var(--accent); }
 .trx-row.due.rem-glow > :not(.trx-main), .trx-row.due.rem-glow .trx-main > :not(.trx-pending) { opacity: .75; }
@@ -1286,6 +1302,10 @@ body.modal-open { overflow: hidden; }
 .hb-due.rem-wave { animation: dueBadge 2.4s ease-in-out infinite; }
 @keyframes dueBadge { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 50% { transform: scale(1.08); box-shadow: 0 0 0 6px transparent; } }
 .setting-row-seg { display: block; padding: 10px 14px; }
+/* Пример напоминания в Настройках — та же строка, что в истории. */
+.rem-preview { padding: 0 14px 12px; }
+.rem-preview .trx-group { margin: 0; }
+.rem-preview .trx-pending-btn { pointer-events: none; }
 .setting-row-seg .segmented { width: 100%; }
 
 .trx-day.pending { opacity: .55; }

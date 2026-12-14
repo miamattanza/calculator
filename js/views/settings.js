@@ -4,7 +4,7 @@
 import * as store from '../store.js';
 import { t, availableLangs, LANG_NAMES } from '../i18n.js';
 import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, rowCols, swipeDeleteRow, fromTouch, segmented } from '../dom.js';
-import { playReminderSound } from './transactions.js';
+import { playReminderSound, trxAmountNode } from './transactions.js';
 import { CURRENCIES, currencyFlag } from '../format.js';
 import { updateRates, ensureRate, preciseRate, localCurrency } from '../rates.js';
 import { APP_VERSION } from '../models.js';
@@ -114,13 +114,33 @@ export function renderSettings(root, rerenderApp) {
   const pendingSeg = segmented([
     { value: 'wave', label: t('pending_wave') },
     { value: 'glow', label: t('pending_glow') },
-  ], s.pendingVisual === 'glow' ? 'glow' : 'wave', async (v) => { await store.setSetting('pendingVisual', v); });
+  ], s.pendingVisual === 'glow' ? 'glow' : 'wave', async (v) => { await store.setSetting('pendingVisual', v); setPreview(v); });
+  // Живой пример: так выглядит наступивший неподтверждённый платёж в истории.
+  // Без него переключатель «ничего не меняет», пока нет такого платежа.
+  const pvCat = store.getState().categories.find((c) => c.type === 'expense' && !c.archived);
+  const pvTrx = { type: 'expense', amount: 2500, currency: store.baseCurrency(), rate: 1, date: '', pending: true };
+  const pvRow = el('.trx-row.pending.due', {}, [
+    catIcon(pvCat, 'trx-icon'),
+    el('.trx-main', {}, [
+      el('.trx-title', { text: pvCat ? store.categoryName(pvCat) : '—' }),
+      el('.trx-note', { text: t('pending_preview_note') }),
+      el('.trx-pending.due', {}, [el('span.trx-pending-btn', { text: '✓ ' + t('activate') })]),
+    ]),
+    trxAmountNode(pvTrx),
+  ]);
+  const setPreview = (v) => {
+    pvRow.classList.toggle('rem-wave', v !== 'glow');
+    pvRow.classList.toggle('rem-glow', v === 'glow');
+  };
+  setPreview(s.pendingVisual === 'glow' ? 'glow' : 'wave');
+  const pvBox = el('.rem-preview', {}, [el('.trx-group', {}, [pvRow])]);
   const pendingSoundToggle = toggle(s.pendingSound !== false, async (checked) => {
     await store.setSetting('pendingSound', checked);
     if (checked) playReminderSound();   // сразу слышно, как звучит
   });
   const pendingGroup = el('.settings-group', {}, [
     el('.setting-row.setting-row-seg', {}, [pendingSeg]),
+    pvBox,
     settingRow(t('pending_sound'), pendingSoundToggle),
     el('.setting-hint', { text: t('pending_rem_hint') }),
   ]);

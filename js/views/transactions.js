@@ -600,6 +600,10 @@ function budgetRingEmptySvg() {
 // (.trash-lid) открывается, когда плитку подносят к корзине (класс .trash-over).
 const TRASH_CAN_SVG = `<svg class="trashcan" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 19 L16.5 38 Q16.7 40.5 19.2 40.5 L28.8 40.5 Q31.3 40.5 31.5 38 L33 19"/><path d="M21 24 V35" stroke-width="2"/><path d="M27 24 V35" stroke-width="2"/><g class="trash-lid"><path d="M12.5 19 H35.5"/><path d="M20.5 19 L21.5 15.5 H26.5 L27.5 19"/></g></svg>`;
 
+// SVG карандаша на «тыльной» стороне клавиши «⌫»: после переворота карандаш
+// «проводит» черту (.pencil-line). Плитка, брошенная сюда, открывает редактор.
+const EDIT_PENCIL_SVG = `<svg class="pencil-ic" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="pencil-body"><path d="M29 12.5 L35.5 19 L20 34.5 L12.5 35.5 L13.5 28 Z"/><path d="M26 15.5 L32.5 22" stroke-width="2.2"/><path d="M13.5 28 L20 34.5" stroke-width="2"/></g><path class="pencil-line" d="M24 39 H37" pathLength="1"/></svg>`;
+
 // Долгое нажатие (hold) на кнопку: короткий тап → onTap, удержание → onHold.
 // Порог 350 мс; сдвиг пальца отменяет. Используется на клавише «.» (конвертер).
 function attachHold(btn, onTap, onHold, delay = 350) {
@@ -1009,7 +1013,14 @@ export function renderHome(root) {
     ]),
   ]);
   keypad.appendChild(zeroKey);
-  const delKey = el('button.key.key-del', { type: 'button', text: '⌫', 'aria-label': t('delete') });
+  // Клавиша «⌫»: в режиме перемещения переворачивается вместе с «0» — на тыльной
+  // стороне карандаш. Перетаскивание категории сюда открывает её редактор.
+  const delKey = el('button.key.key-del', { type: 'button', 'aria-label': t('delete') }, [
+    el('.key0-inner', {}, [
+      el('.key0-front', { text: '⌫' }),
+      el('.key0-back', { 'aria-hidden': 'true', html: EDIT_PENCIL_SVG }),
+    ]),
+  ]);
   attachHold(delKey, del, fastDelete, 400);   // тап — минус цифра; удержание 0.4с — очистить всё
   keypad.appendChild(delKey);
 
@@ -1072,6 +1083,14 @@ export function renderHome(root) {
     reorderDim.classList.remove('on');
     zeroKey.classList.remove('trash-over');
     zeroKey.style.removeProperty('--trash-red');
+    delKey.classList.remove('edit-over');
+    delKey.style.removeProperty('--edit-hot');
+  };
+  const overEdit = (x, y) => {
+    if (!document.body.classList.contains('reordering')) return false;
+    const r = delKey.getBoundingClientRect();
+    const pad = 12;
+    return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
   };
   const overTrash = (x, y) => {
     if (!document.body.classList.contains('reordering')) return false;
@@ -1130,14 +1149,22 @@ export function renderHome(root) {
       const gap = Math.hypot(dx, dy);
       const red = Math.max(0, Math.min(1, (100 - gap) / 100));
       zeroKey.style.setProperty('--trash-red', String(red));
+      // Карандаш так же плавно окрашивается в акцентный цвет по мере поднесения.
+      const er = delKey.getBoundingClientRect();
+      const ex = Math.max(0, er.left - cr.right, cr.left - er.right);
+      const ey = Math.max(0, er.top - cr.bottom, cr.top - er.bottom);
+      const hot = Math.max(0, Math.min(1, (100 - Math.hypot(ex, ey)) / 100));
+      delKey.style.setProperty('--edit-hot', String(hot));
     };
     const clearTargets = () => {
       catViewport.querySelectorAll('.cat-chip.drop-target').forEach((x) => x.classList.remove('drop-target'));
       zeroKey.classList.remove('trash-over');
+      delKey.classList.remove('edit-over');
     };
     // Что под пальцем: корзина / другая плитка (обмен) / пустая ячейка (в конец).
     const resolveDrop = (x, y) => {
       if (overTrash(x, y)) return { kind: 'trash' };
+      if (overEdit(x, y)) return { kind: 'edit' };
       const e = document.elementFromPoint(x, y);
       const c = e && e.closest && e.closest('.cat-chip');
       if (!c || c === chip) return null;
@@ -1150,6 +1177,7 @@ export function renderHome(root) {
       const d = resolveDrop(x, y);
       if (!d) return null;
       if (d.kind === 'trash') zeroKey.classList.add('trash-over');
+      else if (d.kind === 'edit') delKey.classList.add('edit-over');
       else d.el.classList.add('drop-target');
       return d;
     };
@@ -1236,7 +1264,7 @@ export function renderHome(root) {
       lastX = x; lastY = y;
       setPos(false);
       const d = highlight(x, y);
-      if (d && d.kind === 'trash') clearEdge(); else armEdge();
+      if (d && (d.kind === 'trash' || d.kind === 'edit')) clearEdge(); else armEdge();
     };
     const up = (x, y) => {
       clearTimeout(timer); clearEdge(); cancelAnimationFrame(revealRaf);
@@ -1247,6 +1275,7 @@ export function renderHome(root) {
         exitReorder();
         dragging = false; setTimeout(() => { dragActive = false; }, 60);
         if (d && d.kind === 'trash') handleTrash(cat);
+        else if (d && d.kind === 'edit') openCategoryEditor(cat, () => {});
         else if (d && d.kind === 'chip') store.reorderCategorySwap(homeMode, cat.id, d.el.dataset.catId);
         else if (d && d.kind === 'empty') store.moveCategoryToSlot(homeMode, cat.id, parseInt(d.el.dataset.slot, 10) || 0);
         return;
@@ -1279,8 +1308,8 @@ export function renderHome(root) {
           ? el('.cat-cur', { text: (CURRENCIES[c.currency] && CURRENCIES[c.currency].symbol) || c.currency }) : null;
         const chip = el('button.cat-chip', { type: 'button', style: { '--chip': c.color } },
           [catIcon(c), el('.cat-name', { text: store.categoryName(c) }), badge]);
-        // Тап — записать операцию; долгое нажатие — перетащить (сменить место).
-        // Редактирование категорий — через меню «Категории».
+        // Тап — записать операцию; долгое нажатие — перетащить (сменить место,
+        // в корзину на «0» — удалить, на карандаш на «⌫» — редактировать).
         attachChipDrag(chip, c);
         grid.appendChild(chip);
       } else {
