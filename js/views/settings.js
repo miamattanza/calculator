@@ -795,13 +795,15 @@ export function openConverter() {
   }
   const setList = (arr) => store.setSetting('convCurrencies', arr);
 
-  // Стартовая пара: «валюта страны → основная», иначе «доллар (евро) → основная».
-  // Сохранённая пара используется, если она осмысленна (не «X → X»).
-  const defFrom = local && local !== base ? local : (base !== 'USD' ? 'USD' : 'EUR');
+  // Стартовая пара: «ИЗ» — всегда текущая валюта (выбранная на колёсике у
+  // суммы). «В» — последняя выбранная, если она другая; иначе основная; а если
+  // текущая и есть основная — валюта страны, где вы находитесь (иначе $/€).
+  const defOther = local && local !== base ? local : (base !== 'USD' ? 'USD' : 'EUR');
   const s0 = store.getState().settings;
-  let from = s0.convFrom && CURRENCIES[s0.convFrom] ? s0.convFrom : defFrom;
-  let to = s0.convTo && CURRENCIES[s0.convTo] ? s0.convTo : base;
-  if (from === to) { from = defFrom; to = base; }
+  const cur = store.currentCurrency();
+  let from = cur && CURRENCIES[cur] ? cur : base;
+  let to = s0.convTo && CURRENCIES[s0.convTo] && s0.convTo !== from ? s0.convTo
+    : (from !== base ? base : defOther);
   if (from === to) to = from === 'USD' ? 'EUR' : 'USD';
 
   const body = el('.form');
