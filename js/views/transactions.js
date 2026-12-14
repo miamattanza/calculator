@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { el, clear, sheet, field, segmented, toast, confirmDialog, choiceDialog, catIcon, fromTouch, attachLongPress, inputCaretFromX } from '../dom.js';
+import { el, clear, sheet, field, segmented, toast, confirmDialog, actionToast, choiceDialog, catIcon, fromTouch, attachLongPress, inputCaretFromX } from '../dom.js';
 import { money, signedMoney, formatDate, dateISO, addDays, daysBetween, CURRENCIES, roundRate, locale } from '../format.js';
 import { openSearch } from './search.js';
 import { openCategoryEditor, openConverter, openRateDialog } from './settings.js';
@@ -230,10 +230,8 @@ export function openTransactionForm(existing) {
     const delBtn = el('button.btn-danger', {
       type: 'button', text: t('delete'),
       onClick: async () => {
-        if (await confirmDialog(t('confirm_delete'))) {
-          await store.deleteTransaction(existing.id);
-          modal.close(); toast(t('delete'));
-        }
+        const confirmOn = store.getState().settings.confirmTrxDelete !== false;
+        if (await deleteTrxFlow(existing)) { modal.close(); if (confirmOn) toast(t('delete')); }
       },
     });
     body.appendChild(delBtn);
@@ -721,6 +719,21 @@ function playRejectSound() {
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
     o.start(now); o.stop(now + 0.19);
   } catch (e) { /* звук недоступен — не критично */ }
+}
+
+// Удаление операции из истории. По умолчанию спрашиваем подтверждение; если
+// в настройках оно выключено — удаляем сразу, а на несколько секунд показываем
+// «Удалено · Отменить» (защита от случайного свайпа). true — удалено.
+export async function deleteTrxFlow(trx) {
+  if (store.getState().settings.confirmTrxDelete !== false) {
+    if (!(await confirmDialog(t('confirm_delete')))) return false;
+    await store.deleteTransaction(trx.id);
+    return true;
+  }
+  const copy = { ...trx };
+  await store.deleteTransaction(trx.id);
+  actionToast(t('trx_deleted'), t('undo'), () => store.restoreTransaction(copy));
+  return true;
 }
 
 // Визуальное подтверждение записи: зелёная галочка-пульс в центре нажатой
@@ -1701,7 +1714,7 @@ export function wrapSwipeRow(content, trx) {
   const openDel = () => { if (closeOpenSwipe && closeOpenSwipe !== closeFn) closeOpenSwipe(); openState = -1; anim(SPRING); place(-DEL_W); closeOpenSwipe = closeFn; };
   const openComment = () => { if (closeOpenSwipe && closeOpenSwipe !== closeFn) closeOpenSwipe(); openState = 1; anim(SPRING); place(COMMENT_W); closeOpenSwipe = closeFn; setTimeout(() => noteInput.focus(), 220); };
 
-  del.addEventListener('click', async (e) => { e.stopPropagation(); if (await confirmDialog(t('confirm_delete'))) await store.deleteTransaction(trx.id); });
+  del.addEventListener('click', async (e) => { e.stopPropagation(); await deleteTrxFlow(trx); });
   noteInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { noteInput.blur(); closeFn(); } });
 
   // Демо-хук для онбординга: двигать плашку и читать ширины «Удалить»/«Комментарий»

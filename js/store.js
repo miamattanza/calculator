@@ -419,6 +419,14 @@ export async function saveTransaction(data) {
   return trx;
 }
 
+// Вернуть удалённую операцию как была (то же id, createdAt, признаки) — для
+// «Отменить» после удаления без подтверждения.
+export async function restoreTransaction(trx) {
+  await db.put('transactions', trx);
+  if (!state.transactions.some((t) => t.id === trx.id)) state.transactions.push(trx);
+  emit();
+}
+
 export async function deleteTransaction(id) {
   await db.remove('transactions', id);
   state.transactions = state.transactions.filter((t) => t.id !== id);

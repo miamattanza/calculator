@@ -147,6 +147,26 @@ export function toast(message) {
   }, 2200);
 }
 
+// Тост с кнопкой действия (например, «Отменить» после удаления). Возвращает
+// функцию, закрывающую тост досрочно.
+export function actionToast(message, actionLabel, onAction, ms = 5000) {
+  const btn = el('button.toast-action', { type: 'button', text: actionLabel });
+  const node = el('.toast.toast-act', {}, [el('span.toast-msg', { text: message }), btn]);
+  let closed = false;
+  const close = () => {
+    if (closed) return; closed = true; clearTimeout(timer);
+    node.classList.remove('show');
+    setTimeout(() => node.remove(), 300);
+  };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); close(); onAction(); });
+  document.querySelectorAll('.toast-act').forEach((n) => n.__close && n.__close());
+  node.__close = close;
+  document.body.appendChild(node);
+  requestAnimationFrame(() => node.classList.add('show'));
+  const timer = setTimeout(close, ms);
+  return close;
+}
+
 export function confirmDialog(message) {
   return new Promise((resolve) => {
     const backdrop = el('.alert-backdrop');

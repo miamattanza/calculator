@@ -874,6 +874,11 @@ body.reordering .key-del .pencil-body { transform: translateX(3px); transition-d
   opacity: 0; transition: all .3s; backdrop-filter: blur(10px);
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* Тост с действием («Операция удалена · Отменить»): кнопка справа, акцентом. */
+.toast.toast-act { display: flex; align-items: center; gap: 16px; padding: 8px 8px 8px 18px; white-space: nowrap; max-width: calc(100vw - 32px); }
+.toast-act .toast-msg { overflow: hidden; text-overflow: ellipsis; }
+.toast-action { flex: none; color: #7FB8FF; font-size: 15px; font-weight: 700; padding: 8px 12px; border-radius: 8px; }
+.toast-action:active { background: rgba(255,255,255,0.12); }
 
 /* ---- Диалог подтверждения ---- */
 .alert-backdrop {

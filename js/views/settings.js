@@ -106,6 +106,9 @@ export function renderSettings(root, rerenderApp) {
     await store.setSetting('sumPlusLeft', checked);
     rerenderApp();
   });
+  const confirmDelToggle = toggle(s.confirmTrxDelete !== false, async (checked) => {
+    await store.setSetting('confirmTrxDelete', checked);
+  });
   const soundToggle = toggle(!!s.soundFeedback, async (checked) => {
     await store.setSetting('soundFeedback', checked);
   });
@@ -154,6 +157,8 @@ export function renderSettings(root, rerenderApp) {
     el('.setting-hint', { text: t('sum_plus_hint') }),
     settingRow(t('sound_feedback'), soundToggle),
     el('.setting-hint', { text: t('sound_feedback_hint') }),
+    settingRow(t('confirm_trx_delete'), confirmDelToggle),
+    el('.setting-hint', { text: t('confirm_trx_delete_hint') }),
   ]);
 
   // Поле «Максимум строк» — только когда подгонка под экран выключена.
