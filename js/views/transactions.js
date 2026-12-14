@@ -725,17 +725,28 @@ function playRejectSound() {
 
 // Визуальное подтверждение записи: зелёная галочка-пульс в центре нажатой
 // плитки (живёт на body, поэтому переживает перерисовку главного экрана).
-function flashSaved(rect) {
-  // Накрываем саму кнопку той же формы (скруглённый квадрат) полупрозрачным белым
-  // с галочкой по центру; плавно проявляется и чуть дольше затухает.
+function flashSaved(rect, catId) {
+  // Накрываем саму плитку (без подписи) той же формы — скруглённый квадрат
+  // с тем же радиусом — полупрозрачным белым с галочкой по центру; плавно
+  // проявляется и чуть дольше затухает.
   const node = el('.save-flash', { 'aria-hidden': 'true', html:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 L9 17 L4 12"/></svg>' });
   node.style.left = Math.round(rect.left) + 'px';
   node.style.top = Math.round(rect.top) + 'px';
   node.style.width = Math.round(rect.width) + 'px';
   node.style.height = Math.round(rect.height) + 'px';
+  node.style.borderRadius = Math.round(rect.width * 0.22) + 'px';
   document.body.appendChild(node);
   requestAnimationFrame(() => node.classList.add('on'));
+  // Подпись плитки участвует в нажатии тихо: короткий «кивок» — чуть
+  // увеличивается и на миг окрашивается в зелёный цвет галочки. Экран к этому
+  // моменту уже перерисован, поэтому ищем подпись у новой плитки.
+  if (catId) requestAnimationFrame(() => {
+    const name = document.querySelector(`.cat-chip[data-cat-id="${CSS.escape(String(catId))}"] .cat-name`);
+    if (!name) return;
+    name.classList.remove('name-pop'); void name.offsetWidth; name.classList.add('name-pop');
+    setTimeout(() => name.classList.remove('name-pop'), 600);
+  });
   setTimeout(() => node.remove(), 950);
   if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
   if (store.getState().settings.soundFeedback) playSaveSound();
@@ -1346,8 +1357,9 @@ export function renderHome(root) {
       if (!moved && !longFired) {
         // Обратная связь об успешной записи — галочка-пульс на нажатой плитке
         // (+ вибро, + звук по настройке). Rect берём до перерисовки.
-        const r = chip.getBoundingClientRect();
-        commit(cat.id).then((ok) => { if (ok) flashSaved(r); });
+        // Вспышка — только по самой плитке (без подписи); подпись «кивает» отдельно.
+        const r = (chip.querySelector('.cat-emoji') || chip).getBoundingClientRect();
+        commit(cat.id).then((ok) => { if (ok) flashSaved(r, cat.id); });
       }
     };
     chip.addEventListener('touchstart', (e) => { const p = e.changedTouches[0]; down(p.clientX, p.clientY); }, { passive: true });

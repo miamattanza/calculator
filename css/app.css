@@ -230,6 +230,15 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
   100% { opacity: 0; transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) { .save-flash.on { animation-duration: .4s; } }
+/* Подпись нажатой плитки: мягкий «кивок» — +8% и на миг зелёный цвет галочки,
+   затем обратно. Короткий (0.45с), без дрожи — участвует, но не отвлекает. */
+.cat-name.name-pop { animation: name-pop .45s cubic-bezier(.3,.7,.4,1); }
+@keyframes name-pop {
+  0%   { transform: scale(1); color: inherit; }
+  35%  { transform: scale(1.08); color: color-mix(in srgb, var(--green) 75%, var(--text)); }
+  100% { transform: scale(1); color: inherit; }
+}
+@media (prefers-reduced-motion: reduce) { .cat-name.name-pop { animation: none; } }
 /* Лента кросс-слайда между окнами Расходы/Доходы: две страницы бок о бок,
    двигается как одно целое — размеры страниц не меняются. */
 /* Просвет между окнами при свайпе задаётся инлайн из JS (доля ширины окна). */
