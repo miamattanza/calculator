@@ -216,6 +216,10 @@ async function main() {
   if (settingsBtn) settingsBtn.addEventListener('click', () => { activeSection = 'settings'; renderSection(); });
   document.addEventListener('go-section', (e) => goSection(e.detail));
 
+  // Тень под верхней планкой глубже, когда содержимое прокручено под неё.
+  const onContentScroll = () => document.body.classList.toggle('content-scrolled', content.scrollTop > 2);
+  content.addEventListener('scroll', onContentScroll, { passive: true });
+
   // Перерисовка при изменении данных (только активный раздел).
   store.subscribe(() => renderSection());
 
