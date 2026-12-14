@@ -896,6 +896,7 @@ body.reordering .key-del .pencil-body { transform: translateX(3px); transition-d
 .alert-actions.alert-actions-col { flex-direction: column; }
 .alert-actions-col .alert-btn { border-left: none; border-top: 0.5px solid var(--sep); }
 .alert-actions-col .alert-btn:first-child { border-top: none; }
+.alert-btn.primary { font-weight: 700; }
 /* «Прогноз и планирование доступны» — то же окно, что у вопросов, но с иконкой
    и заголовком; основная кнопка — жирная. */
 .unlock-alert { max-width: 300px; }

@@ -1967,11 +1967,13 @@ export async function askPending(trx) {
   const sum = money(Number(trx.amount) || 0, trx.currency);
   const what = (cat ? store.categoryName(cat) : '—') + ' — ' + sum + (trx.note ? ' · ' + trx.note : '');
   const day = dayLabel(trx.date).toLowerCase();
+  // Порядок — «лестница» от самого частого и мягкого к самому крайнему:
+  // записать → отложить на часы → перенести на день → удалить (красным, внизу).
   const v = await choiceDialog(t('pending_q', { day, what }), [
-    { label: t('activate'), value: 'activate' },
+    { label: t('activate'), value: 'activate', primary: true },
+    { label: t('remind_later'), value: null },
     { label: t('postpone'), value: 'postpone' },
     { label: t('delete'), value: 'delete', danger: true },
-    { label: t('remind_later'), value: null },
   ]);
   if (v === 'activate') await store.activatePending(trx.id);
   else if (v === 'postpone') await store.postponePending(trx.id);

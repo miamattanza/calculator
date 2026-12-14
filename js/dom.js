@@ -194,7 +194,7 @@ export function choiceDialog(message, options) {
   return new Promise((resolve) => {
     const backdrop = el('.alert-backdrop');
     const actions = el('.alert-actions.alert-actions-col', {}, options.map((o) =>
-      el('button.alert-btn' + (o.danger ? '.danger' : ''), { type: 'button', text: o.label, onClick: () => done(o.value) })));
+      el('button.alert-btn' + (o.danger ? '.danger' : '') + (o.primary ? '.primary' : ''), { type: 'button', text: o.label, onClick: () => done(o.value) })));
     const box = el('.alert', {}, [el('.alert-msg', { text: message }), actions]);
     backdrop.appendChild(box);
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) done(null); });
