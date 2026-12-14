@@ -1976,22 +1976,42 @@ export async function askPending(trx) {
   if (v === 'activate') await store.activatePending(trx.id);
   else if (v === 'postpone') await store.postponePending(trx.id);
   else if (v === 'delete') await store.deleteTransaction(trx.id);
+  else await snoozePending(trx.id);   // «Напомнить позже» или тап мимо окна
   return v;
 }
 
+// «Напомнить позже»: этот платёж не спрашиваем REMIND_SNOOZE_H часов (раньше
+// вопрос возвращался при каждой ежеминутной проверке и каждом открытии
+// приложения). Строка в истории всё это время остаётся подсвеченной.
+const REMIND_SNOOZE_H = 3;
+async function snoozePending(id) {
+  const now = Date.now();
+  const map = { ...(store.getState().settings.pendingSnooze || {}) };
+  // Чистим записи по уже обработанным / удалённым платежам.
+  const alive = new Set(store.duePending().map((x) => String(x.id)));
+  for (const k of Object.keys(map)) if (!alive.has(k) || map[k] <= now) delete map[k];
+  map[String(id)] = now + REMIND_SNOOZE_H * 3600 * 1000;
+  await store.setSetting('pendingSnooze', map);
+}
+const isSnoozed = (id) => {
+  const until = (store.getState().settings.pendingSnooze || {})[String(id)];
+  return !!until && until > Date.now();
+};
+
 // Опрос при запуске / возврате в приложение / смене суток: по каждой
 // наступившей запланированной операции — вопрос. «Напомнить позже» —
-// спросим снова при следующем возврате в приложение.
+// спросим снова не раньше чем через REMIND_SNOOZE_H часов.
 let pendingAsking = false;
 export async function promptDuePending() {
   if (pendingAsking) return;
   if (document.querySelector('.tour-overlay, .onboard-backdrop, .alert-backdrop')) return;
   pendingAsking = true;
   try {
-    if (store.duePending().length && store.getState().settings.pendingSound !== false) playReminderSound();
+    const ask = () => store.duePending().filter((x) => !isSnoozed(x.id));
+    if (ask().length && store.getState().settings.pendingSound !== false) playReminderSound();
     const seen = new Set();
     for (;;) {
-      const next = store.duePending().find((x) => !seen.has(x.id));
+      const next = ask().find((x) => !seen.has(x.id));
       if (!next) break;
       seen.add(next.id);
       await askPending(next);
