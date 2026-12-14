@@ -11,7 +11,8 @@ import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode,
 export function openSearch(initial = {}) {
   const base = store.baseCurrency();
   const f = {
-    query: '', categoryId: '', currency: '', dateFrom: '', dateTo: '', amountMin: '', amountMax: '',
+    query: '', categoryId: initial.categoryId || '', currency: '',
+    dateFrom: initial.dateFrom || '', dateTo: initial.dateTo || '', amountMin: '', amountMax: '',
     type: initial.type || '',
   };
 
@@ -58,8 +59,8 @@ export function openSearch(initial = {}) {
         ...usedCur.map((c) => el('option', { value: c }, `${c} · ${(CURRENCIES[c] && CURRENCIES[c].symbol) || c}`)),
       ])
     : null;
-  const dateFrom = el('input.select', { type: 'date' });
-  const dateTo = el('input.select', { type: 'date' });
+  const dateFrom = el('input.select', { type: 'date', value: f.dateFrom });
+  const dateTo = el('input.select', { type: 'date', value: f.dateTo });
   const amtMin = el('input.select', { type: 'number', inputmode: 'decimal', placeholder: '0' });
   const amtMax = el('input.select', { type: 'number', inputmode: 'decimal', placeholder: '∞' });
 
@@ -161,6 +162,9 @@ export function openSearch(initial = {}) {
     const avgTxt = Math.abs(avg) > 0 && Math.abs(avg) < 1 ? signedMoney(Math.round(avg * 100) / 100, base) : signedMoney(Math.round(avg), base);
     clear(summary);
     summary.append(
+      // Открыто из аналитики — какой период показан (пока даты в фильтре не меняли).
+      initial.period && f.dateFrom === initial.dateFrom && f.dateTo === initial.dateTo
+        ? el('.search-summary-period', { text: initial.period }) : null,
       el('.search-summary-main', { text: t('found_sum', { n: list.length, sum: signedMoney(Math.round(net), base) }) }),
       list.length ? el('.search-summary-avg', {}, [
         el('span', { text: t('avg_per_day', { sum: avgTxt }) }),
@@ -222,7 +226,8 @@ export function openSearch(initial = {}) {
     });
   });
   const modal = sheet(initial.title || t('search'), body, { full: true, onClose: unsub });
-  setTimeout(() => queryInput.focus(), 300);
+  // Открыли уже с фильтром (из аналитики) — клавиатуру не поднимаем, сразу список.
+  if (!initial.categoryId) setTimeout(() => queryInput.focus(), 300);
 }
 
 // Иконка «Фильтр» (три сужающиеся линии — стандартный значок фильтра).

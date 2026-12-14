@@ -6,6 +6,7 @@ import { t } from '../i18n.js';
 import { el, clear, segmented, field, rowCols, catIcon } from '../dom.js';
 import { money, dateISO, addDays, formatDate } from '../format.js';
 import { donut, groupedBars } from '../charts.js';
+import { openSearch } from './search.js';
 
 let period = 'month';
 let type = 'expense';
@@ -82,7 +83,13 @@ export function renderAnalytics(root) {
       // Сама «кнопка-плитка» с иконкой и названием удлиняется вправо пропорционально
       // сумме — сплошным цветом (тем же, что в круговой диаграмме). Иконка остаётся
       // на месте, высота и радиус углов постоянны.
-      legend.appendChild(el('.legend-row', {}, [
+      // Тап по категории — история операций этой категории за тот же период
+      // (сумма в истории совпадает с суммой здесь; даты можно сбросить в фильтре).
+      const open = b.category ? () => openSearch({
+        type, categoryId: b.category.id, dateFrom: from, dateTo: to,
+        title: store.categoryName(b.category), period: rangeText(from, to),
+      }) : null;
+      legend.appendChild(el('.legend-row' + (open ? '.tappable' : ''), open ? { role: 'button', tabindex: '0', onClick: open } : {}, [
         el('.legend-track', {}, [
           el('.legend-pill', { style: { '--chip': color, flexBasis: barLen + '%' } }, [
             b.category ? catIcon(b.category, 'legend-icon') : el('.legend-icon', { style: { '--chip': color } }),
