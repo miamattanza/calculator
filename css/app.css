@@ -896,6 +896,17 @@ body.reordering .key-del .pencil-body { transform: translateX(3px); transition-d
 .alert-actions.alert-actions-col { flex-direction: column; }
 .alert-actions-col .alert-btn { border-left: none; border-top: 0.5px solid var(--sep); }
 .alert-actions-col .alert-btn:first-child { border-top: none; }
+/* «Прогноз и планирование доступны» — то же окно, что у вопросов, но с иконкой
+   и заголовком; основная кнопка — жирная. */
+.unlock-alert { max-width: 300px; }
+.unlock-icon { font-size: 40px; line-height: 1; padding-top: 22px; animation: unlock-pop .5s cubic-bezier(.3,1.6,.5,1) .15s both; }
+.unlock-title { padding: 10px 18px 0; font-size: 17px; font-weight: 700; }
+.unlock-msg { padding-top: 8px; font-size: 14px; color: var(--text-2); }
+.unlock-alert .alert-actions-col { border-top: 0.5px solid var(--sep); }
+.unlock-main { font-weight: 700; }
+.unlock-later { color: var(--text-3); }
+@keyframes unlock-pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .unlock-icon { animation: none; } }
 
 /* ---- Два окна «Обзора»: расходы (синее) / доходы (зелёное) ---- */
 .balance-card { animation: cardIn .22s ease; }

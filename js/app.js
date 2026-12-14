@@ -7,7 +7,7 @@ import { t, dir, availableLangs, LANG_NAMES } from './i18n.js';
 import { el, clear } from './dom.js';
 import { renderHome, promptDuePending } from './views/transactions.js';
 import { renderAnalytics } from './views/analytics.js';
-import { renderForecast } from './views/forecast.js';
+import { renderForecast, daysWord } from './views/forecast.js';
 import { renderPlanning } from './views/planning.js';
 import { renderBudgets } from './views/budgets.js';
 import { renderSettings, applyTheme, applyBackground, exportJSON } from './views/settings.js';
@@ -169,6 +169,42 @@ async function injectIconSprite() {
   } catch (e) { /* офлайн без кэша — иконки появятся при следующей загрузке */ }
 }
 
+// Сообщение «Прогноз и планирование доступны» — один раз, когда выполнены
+// все условия (30 дней с первой записи + есть и доходы, и расходы). Не
+// перебивает тур, другие диалоги и открытые формы — ждёт следующей проверки.
+let announcing = false;
+async function maybeAnnounceForecast() {
+  if (announcing) return;
+  const s = store.getState().settings;
+  if (s.forecastUnlockedShown || !s.langChosen || !s.onboarded) return;
+  if (!store.forecastReadiness().ready) return;
+  if (document.visibilityState !== 'visible') return;
+  if (document.querySelector('.tour-overlay, .onboard-backdrop, .alert-backdrop, .sheet-backdrop')) return;
+  announcing = true;
+  try {
+    await store.setSetting('forecastUnlockedShown', true);   // показываем один раз
+    const rd = store.forecastReadiness();
+    const v = await new Promise((resolve) => {
+      const backdrop = el('.alert-backdrop');
+      const done = (val) => { backdrop.classList.remove('open'); setTimeout(() => backdrop.remove(), 200); resolve(val); };
+      const box = el('.alert.unlock-alert', {}, [
+        el('.unlock-icon', { 'aria-hidden': 'true', text: '📈' }),
+        el('.unlock-title', { text: t('fc_unlock_title') }),
+        el('.alert-msg.unlock-msg', { text: t('fc_unlock_msg', { n: rd.passed, d: daysWord(rd.passed) }) }),
+        el('.alert-actions.alert-actions-col', {}, [
+          el('button.alert-btn.unlock-main', { type: 'button', text: t('fc_unlock_open_fc'), onClick: () => done('forecast') }),
+          el('button.alert-btn', { type: 'button', text: t('fc_unlock_open_pl'), onClick: () => done('planning') }),
+          el('button.alert-btn.unlock-later', { type: 'button', text: t('fc_unlock_later'), onClick: () => done(null) }),
+        ]),
+      ]);
+      backdrop.appendChild(box);
+      document.body.appendChild(backdrop);
+      requestAnimationFrame(() => backdrop.classList.add('open'));
+    });
+    if (v) goSection(v);
+  } finally { announcing = false; }
+}
+
 async function main() {
   await store.init();
   await injectIconSprite();
@@ -220,6 +256,14 @@ async function main() {
   // Повторный расчёт после первой раскладки — геометрия экрана к этому моменту
   // окончательная (важно для корректного числа строк на реальных устройствах).
   requestAnimationFrame(() => { if (activeSection === 'home') renderSection(); });
+
+  // Прогноз и планирование «открылись» (30 дней + есть доходы и расходы) —
+  // один раз сообщаем об этом. Проверяем при запуске, при возврате в
+  // приложение, раз в минуту и после любых изменений данных.
+  setTimeout(maybeAnnounceForecast, 1500);
+  setInterval(maybeAnnounceForecast, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(maybeAnnounceForecast, 1200); });
+  store.subscribe(() => setTimeout(maybeAnnounceForecast, 1100));
 
   // Первый запуск — предложить выбрать язык, затем показать вводный тур.
   if (!store.getState().settings.langChosen) {
