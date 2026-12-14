@@ -703,7 +703,9 @@ export function plannedDailyNet() {
 // Оценка накопления на цель. dailyRate = тренд по истории + плановые доходы.
 export function planningEstimate(goalAmount) {
   const spanDays = dataSpanDays();
-  const enoughData = spanDays >= 30;
+  // Те же условия, что у прогноза: прошёл полный цикл (30 дней с первой
+  // записи) и есть и доходы, и расходы. Раньше темп — случайная цифра.
+  const enoughData = forecastReadiness().ready;
   const dailyRate = averageDailyNet() + plannedDailyNet();
   const amount = Number(goalAmount) || 0;
   const balance = currentBalance();

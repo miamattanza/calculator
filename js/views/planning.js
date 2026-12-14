@@ -5,6 +5,7 @@ import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { el, clear, confirmDialog, toast } from '../dom.js';
 import { money, formatDate, CURRENCIES } from '../format.js';
+import { forecastWaitCard, daysWord } from './forecast.js';
 
 function durationText(days) {
   if (days == null) return '';
@@ -36,13 +37,19 @@ export function renderPlanning(root) {
   });
   root.appendChild(el('.card', {}, [nameInput, el('div', { style: { height: '10px' } }), amountInput, el('div', { style: { height: '12px' } }), calcBtn]));
 
-  // Средний темп (в месяц) — общая справка.
-  const est0 = store.planningEstimate(0);
-  root.appendChild(el('.card.avg-card', {}, [
-    el('.card-title', { text: t('monthly_rate') }),
-    el('.avg-value', { class: est0.monthlyRate < 0 ? 'expense' : '', text: (est0.monthlyRate >= 0 ? '+' : '−') + money(Math.abs(est0.monthlyRate), base) }),
-    !est0.enoughData ? el('.avg-hint', { text: t('not_enough_data') }) : null,
-  ]));
+  // Средний темп (в месяц). Как и прогноз — только после полного цикла
+  // (30 дней с первой записи, есть доходы и расходы). До этого — экран
+  // ожидания со счётчиком: по паре дней «месячный» темп получается случайным.
+  const rd = store.forecastReadiness();
+  if (!rd.ready) {
+    root.appendChild(forecastWaitCard(rd, 'pl'));
+  } else {
+    const est0 = store.planningEstimate(0);
+    root.appendChild(el('.card.avg-card', {}, [
+      el('.card-title', { text: t('monthly_rate') }),
+      el('.avg-value', { class: est0.monthlyRate < 0 ? 'expense' : '', text: (est0.monthlyRate >= 0 ? '+' : '−') + money(Math.round(Math.abs(est0.monthlyRate)), base) }),
+    ]));
+  }
 
   // Список целей.
   const goals = [...store.getState().goals].sort((a, b) => b.createdAt - a.createdAt);
@@ -59,7 +66,10 @@ export function renderPlanning(root) {
         el('.goal-loan', { text: `${t('remaining_after')}: ${money(est.remainingAfter, base)}` }),
       ]);
     } else if (!est.enoughData) {
-      resultNode = el('.goal-note', { text: t('not_enough_data') });
+      // Срок появится сам, когда наберётся месяц данных.
+      resultNode = el('.goal-note', { text: rd.first && rd.left > 0
+        ? t('pl_goal_wait_days', { n: rd.left, d: daysWord(rd.left) })
+        : t('pl_goal_wait') });
     } else if (!est.reachable) {
       resultNode = el('.goal-note.warn', { text: t('goal_unreachable') });
     } else {

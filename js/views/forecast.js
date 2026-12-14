@@ -120,9 +120,11 @@ export function daysWord(n) {
 // Экран ожидания прогноза: кольцо «день N из 30», крупное «осталось N дней» и
 // объяснение, зачем ждать. Без первой записи — без счётчика. После 30 дней,
 // если не хватает дохода или расходов, — объяснение, чего не хватает.
-function forecastWaitCard(rd) {
+// p — префикс текстов: 'fc' (прогноз) или 'pl' (планирование). Счётчик и
+// условия готовности общие — store.forecastReadiness().
+export function forecastWaitCard(rd, p = 'fc') {
   const card = el('.card.fc-wait');
-  card.appendChild(el('.fc-wait-title', { text: t('fc_wait_title') }));
+  card.appendChild(el('.fc-wait-title', { text: t(p + '_wait_title') }));
   if (rd.first && rd.left > 0) {
     const R = 52, C = 2 * Math.PI * R;
     const frac = Math.min(1, rd.passed / store.FORECAST_DAYS);
@@ -141,16 +143,16 @@ function forecastWaitCard(rd) {
       ]),
     ]));
     card.appendChild(el('.fc-day-of', { text: t('fc_day_of', { n: rd.passed }) }));
-    card.appendChild(el('.fc-msg', { text: t('fc_msg') }));
-    if (!rd.hasIncome) card.appendChild(el('.fc-hint', { text: t('fc_hint_income') }));
+    card.appendChild(el('.fc-msg', { text: t(p + '_msg') }));
+    if (!rd.hasIncome) card.appendChild(el('.fc-hint', { text: t(p + '_hint_income') }));
   } else if (!rd.first) {
-    card.appendChild(el('.fc-msg', { text: t('fc_msg') }));
+    card.appendChild(el('.fc-msg', { text: t(p + '_msg') }));
     card.appendChild(el('.fc-hint', { text: t('fc_no_records') }));
   } else {
     // 30 дней прошло, но не хватает данных.
-    const key = !rd.hasIncome && !rd.hasExpense ? 'fc_need_both' : !rd.hasIncome ? 'fc_need_income' : 'fc_need_expense';
-    card.appendChild(el('.fc-hint.strong', { text: t(key) }));
-    card.appendChild(el('.fc-msg', { text: t('fc_msg') }));
+    const key = !rd.hasIncome && !rd.hasExpense ? '_need_both' : !rd.hasIncome ? '_need_income' : '_need_expense';
+    card.appendChild(el('.fc-hint.strong', { text: t(p + key) }));
+    card.appendChild(el('.fc-msg', { text: t(p + '_msg') }));
   }
   return card;
 }
