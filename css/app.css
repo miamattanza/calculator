@@ -236,10 +236,10 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 
 /* ---- Новый «Обзор»: ввод в 2 касания ---- */
 .entry-amount {
-  text-align: center; font-size: 42px; font-weight: 700; letter-spacing: -1px;
+  text-align: right; font-size: 42px; font-weight: 700; letter-spacing: -1px;
   padding: 6px 0 14px; font-variant-numeric: tabular-nums;
-  white-space: nowrap;   /* знак валюты остаётся в строке, не переносится вниз */
-  display: flex; justify-content: center; align-items: center; gap: 0.22em; line-height: 1.2;
+  white-space: nowrap; min-width: 0;
+  display: flex; justify-content: flex-end; align-items: center; line-height: 1.2;
 }
 .entry-num { line-height: 1.2; }
 /* Курсор внутри суммы: тап по числу ставит его между цифрами (мигает). */
@@ -252,49 +252,55 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
   border-radius: 1px; background: currentColor; animation: caretBlink 1s steps(1) infinite;
 }
 @keyframes caretBlink { 50% { opacity: 0; } }
-/* Барабан валюты — единое колёсико в «корпусе»: постоянный размер (ширина — по
-   самой широкой валюте списка, задаётся из JS), утопленное окно с полупрозрачной
-   внутренней тенью, затенение сверху/снизу (цилиндр) и заметные стрелки ˄ ˅. */
-.cur-drum-box { position: relative; display: inline-flex; align-items: center; cursor: pointer;
-  -webkit-user-select: none; user-select: none; touch-action: none; }
-.cur-drum { position: relative; display: block; height: 1.2em; overflow: hidden; box-sizing: content-box; }
+/* Плитки над «3»: валюта (колёсико) и «+» — одинаковые скруглённые квадраты в
+   стиле клавиш, стоят на месте (не ездят вместе с суммой). Правый край пары —
+   по правому краю клавиши «3». */
+.entry-cluster { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-bottom: 8px; }
+.cur-drum-box {
+  position: relative; display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 46px; height: 46px; border-radius: 13px; box-sizing: border-box;
+  background: var(--fill); font-size: 23px; font-weight: 700; letter-spacing: 0; line-height: 1.2;
+  cursor: pointer; -webkit-user-select: none; user-select: none; touch-action: none;
+  transition: background .25s ease, box-shadow .25s ease;
+}
+.home-pager.expense-mode .cur-drum-box { color: var(--accent); }
+.home-pager.income-mode .cur-drum-box { color: var(--green); }
+.cur-drum { position: relative; display: block; width: 38px; height: 1.2em; overflow: hidden; }
 .cur-drum-track { display: flex; flex-direction: column; align-items: center; will-change: transform; }
-.cur-drum-item { display: block; height: 1.2em; line-height: 1.2em; white-space: nowrap; text-align: center; }
-.cur-drum-box:not(.single) .cur-drum {
-  padding: 0 0.14em; border-radius: 0.22em;
-  background: color-mix(in srgb, currentColor 7%, var(--bg-elev, #fff));
-  box-shadow: inset 0 3px 5px rgba(0,0,0,.22), inset 0 -3px 5px rgba(0,0,0,.16),
-              inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent),
-              0 1px 0 rgba(255,255,255,.35);
-  transition: background .25s ease, box-shadow .25s ease; }
-/* Изгиб цилиндра: полупрозрачная тень у верхнего и нижнего края окна. */
+.cur-drum-item { display: flex; align-items: center; justify-content: center; width: 38px; height: 1.2em; line-height: 1.2em; white-space: nowrap; }
+.cur-sym { display: inline-block; white-space: nowrap; }
+/* Несколько валют — мягкое затенение сверху/снизу окна (намёк на колёсико) и
+   маленькие шевроны ˄ ˅ внутри плитки: листается вверх-вниз. */
 .cur-drum-box:not(.single) .cur-drum::after {
-  content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
-  background: linear-gradient(to bottom, rgba(0,0,0,.20) 0%, rgba(0,0,0,0) 26%, rgba(0,0,0,0) 74%, rgba(0,0,0,.20) 100%); }
-/* Стрелки: шевроны над и под колёсиком; нижняя («крутить вниз») — заметнее. */
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(to bottom, var(--fill) 0%, transparent 30%, transparent 70%, var(--fill) 100%); opacity: .9; }
 .cur-drum-box:not(.single)::before, .cur-drum-box:not(.single)::after {
-  content: ''; position: absolute; left: 50%; width: 8px; height: 8px; pointer-events: none;
-  border-right: 2.8px solid currentColor; border-bottom: 2.8px solid currentColor; border-radius: 0 0 2px 0; }
-.cur-drum-box:not(.single)::before { top: -10px; transform: translateX(-50%) rotate(-135deg); opacity: .6; }
-.cur-drum-box:not(.single)::after { bottom: -11px; transform: translateX(-50%) rotate(45deg); opacity: 1; }
-/* Выбрана не текущая валюта — окно подкрашено, чтобы не забыть, что запись в другой валюте. */
-.cur-drum-box.alt .cur-drum { background: color-mix(in srgb, currentColor 20%, var(--bg-elev, #fff)); }
+  content: ''; position: absolute; left: 50%; width: 5px; height: 5px; pointer-events: none;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; border-radius: 0 0 1px 0; opacity: .55; }
+.cur-drum-box:not(.single)::before { top: 4px; transform: translateX(-50%) rotate(-135deg); }
+.cur-drum-box:not(.single)::after { bottom: 4px; transform: translateX(-50%) rotate(45deg); }
+.cur-drum-box:active { transform: scale(.95); }
+/* Выбрана не текущая валюта — плитка подкрашена, чтобы не забыть про другую валюту. */
+.cur-drum-box.alt { background: color-mix(in srgb, currentColor 18%, var(--fill)); }
+.cur-drum-box.alt .cur-drum::after { background: linear-gradient(to bottom, color-mix(in srgb, currentColor 18%, var(--fill)) 0%, transparent 30%, transparent 70%, color-mix(in srgb, currentColor 18%, var(--fill)) 100%); }
 /* «Схлопывание» при долгом нажатии «⌫» (быстрая очистка). */
 .entry-amount.collapsing { transition: transform .18s ease, opacity .18s ease; transform: scaleX(0.06); opacity: 0.25; transform-origin: center; }
 /* «Лента» слагаемых кнопки «+» — чуть выше цифр. */
 .entry-tape {
-  text-align: center; font-size: 15px; font-weight: 600; color: var(--text-3);
+  text-align: right; padding-right: 110px;   /* конец строки — над концом суммы (левее плиток) */ font-size: 15px; font-weight: 600; color: var(--text-3);
   font-variant-numeric: tabular-nums; min-height: 18px; line-height: 18px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   opacity: 0; transition: opacity .15s;
 }
 .entry-tape.show { opacity: 1; }
-/* Кнопка «+» в табло суммы — над «3» (справа) или над «1» (слева, настройка). */
-.entry-amount-row { position: relative; }
+.entry-block.plus-left .entry-tape { padding-right: 56px; padding-left: 56px; }
+/* Строка суммы: [сумма → вправо][валюта][+]; при «+ слева» — [+][сумма][валюта]. */
+.entry-amount-row { display: flex; align-items: center; gap: 10px; }
+.entry-amount-row .entry-amount { flex: 1 1 auto; }
+.entry-amount-row.plus-left > .entry-plus { margin-bottom: 8px; }
 .entry-plus {
-  position: absolute; top: 50%;
-  transform: translateY(-50%) rotate(var(--plus-rot, 0deg));
-  width: 44px; height: 44px; border-radius: 50%;
+  position: relative; flex: 0 0 auto;
+  width: 46px; height: 46px; border-radius: 13px;
   display: flex; align-items: center; justify-content: center;
   font-size: 30px; font-weight: 300; line-height: 1;
   box-sizing: border-box; padding: 0;
@@ -304,11 +310,9 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 /* Режим умножения: «+» повёрнут на 45° → визуально «×». */
 .entry-plus.is-mul { --plus-rot: 45deg; }
 /* Плюс — SVG с толстыми линиями (текстовый «+» был слишком тонким); строго по центру. */
-.entry-plus svg { width: 22px; height: 22px; display: block; }
-.entry-plus:active { background: var(--fill-2); transform: translateY(-50%) rotate(var(--plus-rot, 0deg)) scale(0.92); }
-/* Контент имеет боковой отступ 16px, поэтому right/left: -4px → 12px от края. */
-.entry-plus.right { right: -4px; }
-.entry-plus.left  { left: -4px; }
+/* Режим «×» поворачивает только знак, плитка остаётся квадратом. */
+.entry-plus svg { width: 24px; height: 24px; display: block; transform: rotate(var(--plus-rot, 0deg)); transition: transform .18s ease; }
+.entry-plus:active { background: var(--fill-2); transform: scale(0.92); }
 /* Цвет вводимой суммы — по типу окна (включая дефолтный 0). */
 .home-pager.expense-mode .entry-amount { color: var(--accent); }
 .home-pager.income-mode .entry-amount { color: var(--green); }

@@ -22,7 +22,7 @@ const STEPS = [
   // Колёсико валюты: палец ведёт вверх — барабан реально прокручивается к
   // следующей валюте (и возвращается). Шаг — только если на колёсике ≥2 валют.
   { key: 'wheel',    target: '.cur-drum-box:not(.single)', shape: 'rect', zone: 'entry', swipeDemo: true, drumSwipe: true, vertical: true, demoDirs: [-1] },
-  { key: 'plus',     target: '.entry-plus',            shape: 'circle', zone: 'entry' },
+  { key: 'plus',     target: '.entry-plus',            shape: 'rect', zone: 'entry' },
   { key: 'keypad',   target: '.entry-keypad',          shape: 'rect',   zone: 'keys' },
   { key: 'dot',      target: '.key-dot',               shape: 'rect',   zone: 'keys' },
   { key: 'cancel',   target: '.key-del',               shape: 'rect',   zone: 'keys' },

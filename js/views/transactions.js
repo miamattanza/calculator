@@ -244,7 +244,7 @@ function buildCurrencyDrum(list, selected, onChange) {
   const box = el('span.cur-drum-box');
   const wrap = el('span.cur-drum', { role: 'button', 'aria-label': t('currency') });
   const track = el('span.cur-drum-track');
-  const items = list.map((c) => el('span.cur-drum-item', { text: sym(c), title: c }));
+  const items = list.map((c) => el('span.cur-drum-item', { title: c }, [el('span.cur-sym', { text: sym(c) })]));
   items.forEach((i) => track.appendChild(i));
   wrap.appendChild(track);
   box.appendChild(wrap);
@@ -256,9 +256,17 @@ function buildCurrencyDrum(list, selected, onChange) {
     if (!items.length) return;
     track.style.transition = anim ? 'transform .34s cubic-bezier(.34,1.4,.5,1)' : 'none';
     track.style.transform = `translateY(${-idx * H() + dragPx}px)`;
-    // Ширина постоянная — по самой широкой валюте списка («Rp» и «₽» одинаково).
-    const w = Math.max(...items.map((i) => i.scrollWidth || i.offsetWidth || 0));
-    if (w) wrap.style.width = w + 'px';
+    // Плитка постоянного размера: длинные знаки («Rp», «CHF») уменьшаем, чтобы
+    // поместились; высота строки барабана при этом не меняется.
+    const inner = wrap.clientWidth;
+    if (inner) items.forEach((i) => {
+      const sp = i.firstChild;
+      if (sp.dataset.fit) return;
+      const w = sp.scrollWidth;
+      if (!w) return;
+      sp.dataset.fit = '1';
+      if (w > inner) sp.style.fontSize = Math.max(0.5, inner / w).toFixed(3) + 'em';
+    });
     box.classList.toggle('alt', idx !== 0);
   };
   requestAnimationFrame(() => layout(false));
@@ -743,7 +751,7 @@ export function renderHome(root) {
     entryCurOverride = c === store.currentCurrency() ? null : c;
     renderAmount();
   });
-  amountEl.append(numEl, drum.el);
+  amountEl.append(numEl);
   const decSep = () => (1.1).toLocaleString(locale()).replace(/[0-9]/g, '') || '.';
   const fmtNum = (n) => n.toLocaleString(locale(), { maximumFractionDigits: 2 });
   // Строка выражения: как только есть оператор, показывает всё выражение вживую,
@@ -813,14 +821,22 @@ export function renderHome(root) {
     onEnd: () => amountEl.classList.remove('caret-hold'),
     onTap: () => { if (entryCaret != null) { entryCaret = null; renderAmount(); } },
   });
+  // Сумма занимает место слева от плиток (валюта и «+») и прижата к ним вправо,
+  // как на калькуляторе. Длинные числа уменьшаем, чтобы влезали в одну строку.
+  const fitAmount = (L) => {
+    amountEl.style.fontSize = '';
+    if (!amountEl.isConnected || !amountEl.clientWidth) {
+      amountEl.style.fontSize = L > 13 ? '28px' : L > 11 ? '32px' : L > 9 ? '37px' : '';
+      return;
+    }
+    let fs = parseFloat(getComputedStyle(amountEl).fontSize) || 42;
+    while (numEl.scrollWidth > amountEl.clientWidth - 2 && fs > 22) { fs -= 2; amountEl.style.fontSize = fs + 'px'; }
+  };
   const renderAmount = () => {
     const disp = dispOf(entryDigits);
     const full = disp + ' ' + symOf(entryCur());
     renderNum(disp);
-    // Подгоняем размер, чтобы длинные суммы (до 8 цифр) не переносились и знак
-    // валюты оставался в строке (не уходил вниз и не наезжал на «+»).
-    const L = full.length;
-    amountEl.style.fontSize = L > 13 ? '28px' : L > 11 ? '32px' : L > 9 ? '37px' : '';
+    fitAmount(full.length);
     amountEl.classList.toggle('zero', (parseFloat(entryDigits) || 0) <= 0 && !sumParts.length);
     drum.layout(false);
     renderTape();
@@ -1273,7 +1289,7 @@ export function renderHome(root) {
 
   // Кнопка «+» над «3» (по умолчанию, для правшей) либо над «1» (настройка).
   const plusLeft = !!store.getState().settings.sumPlusLeft;
-  const plusBtn = el('button.entry-plus', { type: 'button', 'aria-label': '+', class: plusLeft ? 'left' : 'right', html:
+  const plusBtn = el('button.entry-plus', { type: 'button', 'aria-label': '+', html:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>' });
   // Короткий тап — применить текущий оператор; долгое нажатие — переключить
   // «+» ⇄ «×» (визуально знак «+» поворачивается на 45° и становится «×»).
@@ -1289,8 +1305,13 @@ export function renderHome(root) {
     applyOpMode(); renderAmount();
   });
   applyOpMode();
-  const amountRow = el('.entry-amount-row', {}, [amountEl, plusBtn]);
-  pager.append(el('.entry-block', {}, [tapeEl, amountRow, keypad]), catPager);
+  // Строка суммы: [сумма][валюта][+] — две одинаковые плитки над «3», правый
+  // край — по правому краю клавиши «3». При «+ слева» плюс встаёт над «1».
+  const cluster = el('.entry-cluster', {}, plusLeft ? [drum.el] : [drum.el, plusBtn]);
+  const amountRow = el('.entry-amount-row' + (plusLeft ? '.plus-left' : ''), {},
+    plusLeft ? [plusBtn, amountEl, cluster] : [amountEl, cluster]);
+  pager.append(el('.entry-block' + (plusLeft ? '.plus-left' : ''), {}, [tapeEl, amountRow, keypad]), catPager);
+  requestAnimationFrame(() => { if (amountEl.isConnected) { fitAmount(0); drum.layout(false); } });
 
   // --- Мини-история. Число строк управляется настройкой «Подгонять историю
   // под экран»: ВКЛ — сколько помещается до низа экрана; ВЫКЛ — до «Максимум
