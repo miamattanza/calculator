@@ -1098,6 +1098,54 @@ export function renderHome(root) {
     const pad = 12;
     return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
   };
+  // Плавное «нагревание» целей по расстоянию между плиткой и клавишей: касание
+  // (зазор 0) = 100%, 100px и дальше → 0%. Корзина краснеет, карандаш — синеет.
+  const heatOf = (key, cr) => {
+    const r = key.getBoundingClientRect();
+    const dx = Math.max(0, r.left - cr.right, cr.left - r.right);
+    const dy = Math.max(0, r.top - cr.bottom, cr.top - r.bottom);
+    return Math.max(0, Math.min(1, (100 - Math.hypot(dx, dy)) / 100));
+  };
+  const paintHeat = (chip) => {
+    const cr = chip.getBoundingClientRect();
+    zeroKey.style.setProperty('--trash-red', String(heatOf(zeroKey, cr)));
+    delKey.style.setProperty('--edit-hot', String(heatOf(delKey, cr)));
+  };
+  // Демонстрация для вводного тура: та же картина, что при долгом нажатии
+  // (режим перемещения, «0» → корзина, «⌫» → карандаш, плитка поднята), но
+  // плиткой «водит» тур, а не палец. Ничего не меняет в данных.
+  let demoChip = null, demoGhost = null;
+  catViewport.__reorderDemo = {
+    enter(chip) {
+      this.reset();
+      demoChip = chip;
+      chip.classList.add('dragging');
+      demoGhost = el('.cat-chip.cat-add.cat-add-ghost', {}, [el('.cat-add-plus', { text: '+' })]);
+      Object.assign(demoGhost.style, { left: chip.offsetLeft + 'px', top: chip.offsetTop + 'px', width: chip.offsetWidth + 'px', height: chip.offsetHeight + 'px', opacity: '0' });
+      chip.parentElement.appendChild(demoGhost);
+      chip.style.transition = 'transform .2s ease';
+      chip.style.transform = 'scale(1.12)';
+      enterReorder();
+    },
+    // Сдвиг плитки от её ячейки (px). Тур подводит плитку вплотную ПОД клавишу
+    // (не накрывая её, чтобы корзину/карандаш было видно), поэтому «цель
+    // захвачена» здесь — касание (100% нагрева), а не центр плитки над клавишей.
+    move(dx, dy) {
+      const chip = demoChip; if (!chip) return;
+      chip.style.transition = 'none';
+      chip.style.transform = `translate(${dx}px, ${dy}px) scale(1.12)`;
+      if (demoGhost) demoGhost.style.opacity = String(Math.min(1, Math.max(Math.abs(dx) / (chip.offsetWidth || 1), Math.abs(dy) / (chip.offsetHeight || 1))));
+      paintHeat(chip);
+      const cr = chip.getBoundingClientRect();
+      zeroKey.classList.toggle('trash-over', heatOf(zeroKey, cr) >= 1);
+      delKey.classList.toggle('edit-over', heatOf(delKey, cr) >= 1);
+    },
+    reset() {
+      if (demoChip) { demoChip.classList.remove('dragging'); demoChip.style.transition = ''; demoChip.style.transform = ''; demoChip = null; }
+      if (demoGhost) { demoGhost.remove(); demoGhost = null; }
+      if (document.body.classList.contains('reordering')) exitReorder();
+    },
+  };
   // Удаление категории через корзину. Если она занята в операциях — предлагаем
   // выбор: удалить только категорию (историю сохранить) или удалить всё.
   const handleTrash = async (c) => {
@@ -1142,19 +1190,7 @@ export function renderHome(root) {
     // касание (зазор 0) = 100%, 10px → 90%, …, 100px и дальше → 0% (белая).
     const updateTrash = () => {
       if (!document.body.classList.contains('reordering')) return;
-      const tr = zeroKey.getBoundingClientRect();
-      const cr = chip.getBoundingClientRect();
-      const dx = Math.max(0, tr.left - cr.right, cr.left - tr.right);
-      const dy = Math.max(0, tr.top - cr.bottom, cr.top - tr.bottom);
-      const gap = Math.hypot(dx, dy);
-      const red = Math.max(0, Math.min(1, (100 - gap) / 100));
-      zeroKey.style.setProperty('--trash-red', String(red));
-      // Карандаш так же плавно окрашивается в акцентный цвет по мере поднесения.
-      const er = delKey.getBoundingClientRect();
-      const ex = Math.max(0, er.left - cr.right, cr.left - er.right);
-      const ey = Math.max(0, er.top - cr.bottom, cr.top - er.bottom);
-      const hot = Math.max(0, Math.min(1, (100 - Math.hypot(ex, ey)) / 100));
-      delKey.style.setProperty('--edit-hot', String(hot));
+      paintHeat(chip);
     };
     const clearTargets = () => {
       catViewport.querySelectorAll('.cat-chip.drop-target').forEach((x) => x.classList.remove('drop-target'));

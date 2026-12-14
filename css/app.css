@@ -189,6 +189,10 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 .tour-swipe-arrow #tsw-head path { fill: var(--tour-accent); opacity: .5; }
 .tour-swipe-dot { position: absolute; width: 34px; height: 34px; border-radius: 50%; background: var(--tour-accent); box-shadow: 0 0 0 5px rgba(255,255,255,.85), 0 3px 8px rgba(0,0,0,.4); transform: translate(-50%,-50%); transition: opacity .3s; }
 .tour-swipe-dot.fade { opacity: 0; }
+/* Долгое нажатие в туре: «палец» чуть вдавливается, от него расходится круг. */
+.tour-swipe-dot.press { transform: translate(-50%,-50%) scale(.82); transition: opacity .3s, transform .25s ease; }
+.tour-swipe-dot.press::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 3px solid var(--tour-accent); animation: tour-press .65s ease-out forwards; }
+@keyframes tour-press { from { transform: scale(1); opacity: .9; } to { transform: scale(2.2); opacity: 0; } }
 /* Окно подсказки: ширина/высота фиксируются из JS (одинаковы в пределах зоны),
    позиция и размер меняются только при переезде между зонами (JS-tween). */
 .tour-pop { position: fixed; display: flex; flex-direction: column; background: var(--bg-elev); border-radius: 16px; padding: 14px 18px 16px; box-shadow: 0 8px 30px rgba(0,0,0,0.35); box-sizing: border-box; overflow: hidden; }

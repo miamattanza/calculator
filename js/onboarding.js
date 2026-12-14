@@ -33,6 +33,9 @@ const STEPS = [
   // Пустая ячейка «+» — как добавить категорию. Берём ту, что на видимой странице
   // (по умолчанию это slot 8, правая-нижняя на 1-й странице), а не за краем экрана.
   { key: 'addcat',   onScreenOf: '.cat-add',           shape: 'rect',   zone: 'cats' },
+  // Долгое нажатие на плитку: «палец» зажимает её → «0» переворачивается в
+  // корзину, «⌫» — в карандаш; плитка подносится к корзине, затем к карандашу.
+  { key: 'reorder',  onScreenOf: '.cat-page .cat-chip[data-cat-id]', shape: 'rect', zone: 'cats', reorderDemo: true },
   // Свайп категорий: двигаем .cat-track — реально «выезжает» вторая страница.
   { key: 'swipecats', target: '.cat-pager',            shape: 'rect',   zone: 'cats', swipeDemo: true, moveSel: '.cat-track', demoDirs: [-1] },
   { key: 'history',  target: '.mini-hist .swipe-wrap', shape: 'rect',   zone: 'hist' },
@@ -176,10 +179,13 @@ function runTour() {
     if (row && row.__swipeDemo) row.__swipeDemo.reset();
     const drum = document.querySelector('.cur-drum-box');
     if (drum && drum.__swipeDemo) drum.__swipeDemo.reset();
+    const vp = document.querySelector('.cat-viewport');
+    if (vp && vp.__reorderDemo) vp.__reorderDemo.reset();
   };
   const stopDemo = () => {
     cancelAnimationFrame(demoRaf); clearTimeout(demoTimer); demoRaf = 0; demoTimer = 0;
-    swipeHint.style.display = 'none'; swipeDot.classList.remove('fade');
+    swipeHint.style.display = 'none'; swipeDot.classList.remove('fade', 'press');
+    swipeArrowLine.style.display = '';
     swipeMoveEl = null; swipeRow = null; swipeOff = 0;
     resetMoved();
   };
@@ -282,8 +288,61 @@ function runTour() {
     demoRaf = requestAnimationFrame(frame);
   };
 
+  // Долгое нажатие: «палец» зажимает плитку (расходящийся круг), включается режим
+  // перемещения — клавиши «0» и «⌫» переворачиваются в корзину и карандаш; затем
+  // плитка подносится к корзине (краснеет), к карандашу (синеет, наклоняется),
+  // возвращается на место, и клавиши разворачиваются обратно. По кругу.
+  const playReorder = () => {
+    const chipR = targetRect(curStep);
+    const vp = document.querySelector('.cat-viewport');
+    const api = vp && vp.__reorderDemo;
+    const chip = chipR && [...document.querySelectorAll(curStep.onScreenOf)].find((n) => {
+      const r = n.getBoundingClientRect(); return Math.abs(r.left - chipR.left) < 1 && Math.abs(r.top - chipR.top) < 1;
+    });
+    if (!active || !api || !chip) return;
+    const cx = chipR.left + chipR.width / 2, cy = chipR.top + chipR.height / 2;
+    // Точка «под клавишей»: плитка (увеличенная в 1.12) заходит на клавишу лишь
+    // краем (~10px), сама корзина/карандаш остаются видны.
+    const centerOf = (sel) => {
+      const n = document.querySelector(sel); if (!n) return null;
+      const r = n.getBoundingClientRect();
+      return { x: r.left + r.width / 2 - cx, y: r.bottom + chipR.height * 0.56 - 10 - cy };
+    };
+    const trash = centerOf('.key-zero'), pen = centerOf('.key-del');
+    if (!trash || !pen) return;
+    swipeArrowLine.style.display = 'none';
+    swipeHint.style.display = ''; swipeDot.classList.remove('fade', 'press');
+    let pos = { x: 0, y: 0 };
+    const put = (p) => { pos = p; swipeDot.style.left = (cx + p.x) + 'px'; swipeDot.style.top = (cy + p.y) + 'px'; };
+    put(pos);
+    const glide = (to, dur, done) => {
+      const from = pos, t0 = performance.now();
+      const frame = (now) => {
+        if (!active) return;
+        const k = Math.min(1, (now - t0) / dur), e = easeIO(k);
+        const p = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e };
+        put(p); api.move(p.x, p.y);
+        if (k < 1) demoRaf = requestAnimationFrame(frame); else done();
+      };
+      demoRaf = requestAnimationFrame(frame);
+    };
+    const wait = (ms, fn) => { demoTimer = setTimeout(fn, ms); };
+    // Сценарий: нажатие → режим → к корзине → к карандашу → обратно → выход.
+    requestAnimationFrame(() => swipeDot.classList.add('press'));
+    wait(650, () => {
+      api.enter(chip);
+      wait(1100, () => glide(trash, 800, () => wait(900, () => glide(pen, 650, () => wait(1000, () =>
+        glide({ x: 0, y: 0 }, 480, () => {
+          api.reset();
+          swipeDot.classList.remove('press'); swipeDot.classList.add('fade');
+          wait(1100, () => { if (active && curStep && curStep.reorderDemo) playReorder(); });
+        }))))));
+    });
+  };
+
   const startDemo = () => {
     stopDemo();
+    if (curStep && curStep.reorderDemo) { demoTimer = setTimeout(playReorder, 500); return; }
     if (!curStep || !curStep.swipeDemo) return;
     const dirs = curStep.demoDirs || [-1, 1];   // влево, затем вправо
     let i = 0;
@@ -375,7 +434,7 @@ function runTour() {
     if (!ringApplied || !popApplied) return;
     // На шагах-демо свайпа стрелку-указатель ТОЖЕ рисуем (короткий заход к центру
     // грани окна показа) — вместе с анимацией жеста; поэтому swipeHint не трогаем.
-    if (!(curStep && curStep.swipeDemo)) swipeHint.style.display = 'none';
+    if (!(curStep && (curStep.swipeDemo || curStep.reorderDemo))) swipeHint.style.display = 'none';
     const rr = ringApplied, pr = popApplied;
     const rcx = rr.l + rr.w / 2, rcy = rr.t + rr.h / 2;
     const pcy = pr.t + pr.h / 2;
