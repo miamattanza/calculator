@@ -239,9 +239,45 @@ export function openTransactionForm(existing) {
 // в одну строку. Свайп вверх — следующая валюта, вниз — предыдущая (по кругу),
 // тап — следующая. Щелчок-вибро на каждом переключении. Первая валюта списка —
 // по умолчанию (текущая); любая другая подсвечивается «таблеткой».
+// Над и под плиткой — серые «бусины» на невидимой цепочке, которая проходит ЗА
+// плиткой. При прокрутке цепочка едет вместе с барабаном: верхняя бусина
+// уезжает и гаснет, из-под плитки выезжает следующая; снизу — наоборот
+// (эффект колёсика). Видно по одной бусине с каждой стороны.
+const BEAD_VIS = 30;    // видимые бусины — на ±30 px от центра плитки
+const BEAD_STEP = 20;   // шаг цепочки (60 кратно 20 — видимые места на цепочке)
 function buildCurrencyDrum(list, selected, onChange) {
   const sym = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
+  const holder = el('span.cur-drum-holder');
+  const beadsLayer = el('span.cur-beads', { 'aria-hidden': 'true' });
+  const beads = [0, 1, 2, 3, 4, 5, 6, 7].map(() => el('span.cur-bead'));
+  beads.forEach((b) => beadsLayer.appendChild(b));
   const box = el('span.cur-drum-box');
+  holder.append(beadsLayer, box);
+  let phase = 0, beadRaf = 0;
+  const drawBeads = () => {
+    beads.forEach((b, k) => {
+      const y = (k - 3.5) * BEAD_STEP + phase;
+      // За видимым местом бусина уменьшается и гаснет; ближе к центру — она за плиткой.
+      const out = Math.min(1, Math.max(0, (Math.abs(y) - BEAD_VIS) / BEAD_STEP));
+      b.style.transform = `translate(-50%, -50%) translateY(${y.toFixed(2)}px) scale(${(1 - out * 0.5).toFixed(3)})`;
+      b.style.opacity = (1 - out).toFixed(3);
+    });
+  };
+  // Лента бусин: плавно в target (с лёгким «перелётом», как у барабана), по
+  // окончании — в rest (лента периодична: −STEP выглядит так же, как 0).
+  const beadsTo = (target, rest = target) => {
+    cancelAnimationFrame(beadRaf);
+    const from = phase, t0 = performance.now(), DUR = 380;
+    const ease = (x) => { const c1 = 1.4, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / DUR);
+      phase = from + (target - from) * ease(p);
+      if (p >= 1) phase = rest;
+      drawBeads();
+      if (p < 1) beadRaf = requestAnimationFrame(step);
+    };
+    beadRaf = requestAnimationFrame(step);
+  };
   const wrap = el('span.cur-drum', { role: 'button', 'aria-label': t('currency') });
   const track = el('span.cur-drum-track');
   const items = list.map((c) => el('span.cur-drum-item', { title: c }, [el('span.cur-sym', { text: sym(c) })]));
@@ -252,10 +288,21 @@ function buildCurrencyDrum(list, selected, onChange) {
   box.classList.toggle('single', single);
   let idx = Math.max(0, list.indexOf(selected));
   const H = () => (items[0] && items[0].offsetHeight) || 1;
-  const layout = (anim, dragPx = 0) => {
+  let animUntil = 0;
+  const layout = (anim, dragPx = 0, dir = 0) => {
     if (!items.length) return;
-    track.style.transition = anim ? 'transform .34s cubic-bezier(.34,1.4,.5,1)' : 'none';
-    track.style.transform = `translateY(${-idx * H() + dragPx}px)`;
+    // Перерисовка табло (renderAmount) зовёт layout(false) сразу после смены
+    // валюты — не обрываем идущую анимацию барабана и бусин.
+    const settling = !anim && !dragPx && performance.now() < animUntil;
+    if (!settling) {
+      track.style.transition = anim ? 'transform .34s cubic-bezier(.34,1.4,.5,1)' : 'none';
+      track.style.transform = `translateY(${-idx * H() + dragPx}px)`;
+      animUntil = anim ? performance.now() + 400 : 0;
+      if (!single) {
+        if (anim) beadsTo(dir * BEAD_STEP, 0);
+        else { cancelAnimationFrame(beadRaf); phase = dragPx / H() * BEAD_STEP; drawBeads(); }
+      }
+    }
     // Плитка постоянного размера: длинные знаки («Rp», «CHF») уменьшаем, чтобы
     // поместились; высота строки барабана при этом не меняется.
     const inner = wrap.clientWidth;
@@ -268,7 +315,9 @@ function buildCurrencyDrum(list, selected, onChange) {
       if (w > inner) sp.style.fontSize = Math.max(0.5, inner / w).toFixed(3) + 'em';
     });
     box.classList.toggle('alt', idx !== 0);
+    holder.classList.toggle('alt', idx !== 0);
   };
+  holder.classList.toggle('single', single);
   requestAnimationFrame(() => layout(false));
   // Демо-хук для обучения: прокрутить барабан на off px (без смены валюты) и вернуть.
   box.__swipeDemo = {
@@ -276,14 +325,15 @@ function buildCurrencyDrum(list, selected, onChange) {
     reset: () => layout(true),
     height: () => H(),
   };
-  const set = (n) => {
+  // dir: −1 — лента едет вверх (следующая валюта), +1 — вниз (предыдущая).
+  const set = (n, dir) => {
     idx = ((n % list.length) + list.length) % list.length;
-    layout(true);
+    layout(true, 0, dir);
     if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
     onChange(list[idx]);
   };
   let y0 = null, dy = 0, moved = false;
-  const start = (y) => { if (single) return; y0 = y; dy = 0; moved = false; };
+  const start = (y) => { if (single) return; y0 = y; dy = 0; moved = false; animUntil = 0; };
   const mv = (y, e) => {
     if (y0 == null) return;
     dy = y - y0;
@@ -293,9 +343,9 @@ function buildCurrencyDrum(list, selected, onChange) {
   const end = () => {
     if (y0 == null) return;
     y0 = null;
-    if (!moved) { set(idx + 1); return; }
-    if (dy < -H() * 0.22) set(idx + 1);
-    else if (dy > H() * 0.22) set(idx - 1);
+    if (!moved) { set(idx + 1, -1); return; }
+    if (dy < -H() * 0.22) set(idx + 1, -1);
+    else if (dy > H() * 0.22) set(idx - 1, 1);
     else layout(true);
   };
   // Жесты барабана не должны листать окна Расходы/Доходы и прокручивать экран.
@@ -310,7 +360,7 @@ function buildCurrencyDrum(list, selected, onChange) {
     const mu = () => { end(); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
     window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
   });
-  return { el: box, layout };
+  return { el: holder, layout };
 }
 
 // ---- Экран «Обзор» ----

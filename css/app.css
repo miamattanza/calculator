@@ -261,7 +261,9 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
   width: 46px; height: 46px; border-radius: 13px; box-sizing: border-box;
   background: var(--fill); font-size: 23px; font-weight: 700; letter-spacing: 0; line-height: 1.2;
   cursor: pointer; -webkit-user-select: none; user-select: none; touch-action: none;
-  transition: background .25s ease, box-shadow .25s ease;
+  /* фон без перехода: затенение окна барабана перекрашивается мгновенно, и
+     иначе на смене валюты мелькает «прямоугольник» */
+  transition: box-shadow .25s ease;
 }
 .home-pager.expense-mode .cur-drum-box { color: var(--accent); }
 .home-pager.income-mode .cur-drum-box { color: var(--green); }
@@ -269,16 +271,22 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 .cur-drum-track { display: flex; flex-direction: column; align-items: center; will-change: transform; }
 .cur-drum-item { display: flex; align-items: center; justify-content: center; width: 38px; height: 1.2em; line-height: 1.2em; white-space: nowrap; }
 .cur-sym { display: inline-block; white-space: nowrap; }
-/* Несколько валют — мягкое затенение сверху/снизу окна (намёк на колёсико) и
-   маленькие шевроны ˄ ˅ внутри плитки: листается вверх-вниз. */
+/* Несколько валют — мягкое затенение сверху/снизу окна (намёк на колёсико). */
 .cur-drum-box:not(.single) .cur-drum::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(to bottom, var(--fill) 0%, transparent 30%, transparent 70%, var(--fill) 100%); opacity: .9; }
-.cur-drum-box:not(.single)::before, .cur-drum-box:not(.single)::after {
-  content: ''; position: absolute; left: 50%; width: 5px; height: 5px; pointer-events: none;
-  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; border-radius: 0 0 1px 0; opacity: .55; }
-.cur-drum-box:not(.single)::before { top: 4px; transform: translateX(-50%) rotate(-135deg); }
-.cur-drum-box:not(.single)::after { bottom: 4px; transform: translateX(-50%) rotate(45deg); }
+/* Бусины над и под плиткой — того же цвета, что плитка; лента уходит ЗА плитку. */
+.cur-drum-holder { position: relative; display: block; flex: 0 0 auto; }
+.cur-drum-holder > .cur-drum-box { z-index: 1; }
+.cur-beads { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 0; pointer-events: none; }
+.cur-drum-holder.single .cur-beads { display: none; }
+.cur-bead {
+  position: absolute; left: 0; top: 0; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--fill); transform: translate(-50%, -50%); will-change: transform, opacity;
+}
+.cur-drum-holder.alt .cur-bead { background: color-mix(in srgb, currentColor 18%, var(--fill)); }
+.home-pager.expense-mode .cur-drum-holder { color: var(--accent); }
+.home-pager.income-mode .cur-drum-holder { color: var(--green); }
 .cur-drum-box:active { transform: scale(.95); }
 /* Выбрана не текущая валюта — плитка подкрашена, чтобы не забыть про другую валюту. */
 .cur-drum-box.alt { background: color-mix(in srgb, currentColor 18%, var(--fill)); }
