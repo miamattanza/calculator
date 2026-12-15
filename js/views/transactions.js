@@ -1042,7 +1042,29 @@ export function renderHome(root) {
     if (entryDigits === '0.' && c === 0) c = null;
     entryCaret = c != null && c < entryDigits.length ? c : null;
   };
+  // Если поле суммы ушло за верхний край (экран прокручен вниз, к истории),
+  // при нажатии клавиши экран плавно «опускается» ровно настолько, чтобы сумма
+  // (и строка выражения над ней) снова была видна. Если видна — ничего не делаем.
+  let revealRaf = 0;
+  const revealAmount = () => {
+    if (!root || !(root.scrollTop > 0)) return;
+    const nodes = [tapeEl, amountEl].filter((n) => n && n.isConnected && n.offsetHeight);
+    if (!nodes.length) return;
+    const top = Math.min(...nodes.map((n) => n.getBoundingClientRect().top));
+    const need = (root.getBoundingClientRect().top + 10) - top;   // >0 — сумма скрыта
+    if (need <= 0) return;
+    cancelAnimationFrame(revealRaf);
+    const from = root.scrollTop, to = Math.max(0, from - need), t0 = performance.now(), DUR = 240;
+    const ease = (k) => 1 - Math.pow(1 - k, 3);
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / DUR);
+      root.scrollTop = from + (to - from) * ease(k);
+      if (k < 1) revealRaf = requestAnimationFrame(step);
+    };
+    revealRaf = requestAnimationFrame(step);
+  };
   const pressDigit = (d) => {
+    revealAmount();
     if (entryDigits.replace('.', '').length >= 8) { rejectInput(); return; }  // не больше 8 цифр
     const dot = entryDigits.indexOf('.');
     if (entryCaret == null) {
@@ -1058,6 +1080,7 @@ export function renderHome(root) {
     renderAmount();
   };
   const pressDot = () => {
+    revealAmount();
     if (entryDigits.indexOf('.') >= 0) return;
     if (entryCaret == null) {
       entryDigits = (entryDigits === '' ? '0' : entryDigits) + '.';
@@ -1074,6 +1097,7 @@ export function renderHome(root) {
   // Текущее число уходит в «ленту» с текущим оператором, поле обнуляется под
   // следующее. Оператор («+» либо «×») переключается долгим нажатием кнопки.
   const pressOp = () => {
+    revealAmount();
     const v = parseFloat(entryDigits);
     if (!(v > 0)) return;
     sumParts.push({ v, op: opMode });
@@ -1084,6 +1108,7 @@ export function renderHome(root) {
   // числа; если оно пустое — только оператор, а предыдущее число снова становится
   // набираемым (его можно дальше стирать по цифре или дописать).
   const del = () => {
+    revealAmount();
     if (entryDigits && entryCaret != null) {
       // Курсор внутри числа: стираем цифру слева от него.
       if (entryCaret === 0) return;
