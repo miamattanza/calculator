@@ -1045,6 +1045,15 @@ body.reordering .key-del .pencil-body { transform: translateX(3px); transition-d
 /* «Не учитывать избранное»: строка с звездой, текстом-подсказкой и переключателем. */
 .filter-fav .filter-group-title { gap: 10px; }
 .filter-group-icon.fav { width: 20px; height: 20px; }
+/* Лимиты: «Не учитывать избранное» + сумма избранного за месяц под ним. */
+.budget-fav { margin-top: 10px; }
+.budget-fav { margin-bottom: 8px; }
+.budget-fav .setting-row { gap: 10px; border-bottom: none; padding-bottom: 6px; }
+.budget-fav .setting-label { flex: 1; }
+.budget-fav-sum { padding: 0 16px 12px 46px; font-size: 13px; color: var(--text-2); }
+.budget-fav-sum .budget-fav-amt { font-weight: 700; color: var(--text); }
+.budget-fav-sum.out .budget-fav-amt { color: var(--text-3); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.budget-fav-sum.none { color: var(--text-3); }
 .filter-fav-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .filter-fav-hint { font-size: 12px; font-weight: 400; color: var(--text-3); line-height: 1.3; }
 .search-summary { font-size: 14px; color: var(--text-3); text-align: center; padding: 4px 0; display: flex; flex-direction: column; gap: 3px; }

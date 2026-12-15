@@ -780,6 +780,27 @@ export async function deleteBudget(id) {
   emit();
 }
 
+// Учитывается ли расход в лимитах. «Не учитывать избранное» (настройка
+// budgetNoFav) — операции со звёздочкой не входят ни в общий лимит, ни в
+// лимиты по категориям, ни в кружок лимита на главном экране.
+function countsForLimit(t) {
+  return t.type === 'expense' && !(state.settings.budgetNoFav && t.fav);
+}
+
+// Сумма избранных (со звёздочкой) расходов за текущий месяц — показывается
+// под переключателем, чтобы было видно, о какой сумме речь. categoryIds —
+// только по этим категориям (для режима лимитов по категориям).
+export function monthFavExpense(categoryIds = null) {
+  const [from, to] = periodRange('month');
+  let sum = 0, count = 0;
+  for (const t of transactionsInRange(from, to)) {
+    if (t.type !== 'expense' || !t.fav) continue;
+    if (categoryIds && !categoryIds.has(t.categoryId)) continue;
+    sum += baseAmount(t); count++;
+  }
+  return { sum, count };
+}
+
 // Статус бюджетов за текущий месяц.
 export function budgetStatus() {
   const [from, to] = periodRange('month');
@@ -787,7 +808,7 @@ export function budgetStatus() {
     const cat = categoryById(b.categoryId);
     let spent = 0;
     for (const t of transactionsInRange(from, to)) {
-      if (t.type === 'expense' && t.categoryId === b.categoryId) spent += baseAmount(t);
+      if (countsForLimit(t) && t.categoryId === b.categoryId) spent += baseAmount(t);
     }
     return {
       budget: b, category: cat, spent,
@@ -798,11 +819,12 @@ export function budgetStatus() {
   }).sort((a, b) => b.ratio - a.ratio);
 }
 
-// Все расходы за текущий месяц (для общего лимита).
+// Все расходы за текущий месяц (для общего лимита; без избранного, если
+// включено «Не учитывать избранное»).
 export function monthExpenseTotal() {
   const [from, to] = periodRange('month');
   let sum = 0;
-  for (const t of transactionsInRange(from, to)) if (t.type === 'expense') sum += baseAmount(t);
+  for (const t of transactionsInRange(from, to)) if (countsForLimit(t)) sum += baseAmount(t);
   return sum;
 }
 
@@ -817,7 +839,7 @@ export function budgetOverallStatus() {
     const [from, to] = periodRange('month');
     for (const b of state.budgets) {
       limit += Number(b.limit) || 0;
-      for (const t of transactionsInRange(from, to)) if (t.type === 'expense' && t.categoryId === b.categoryId) spent += baseAmount(t);
+      for (const t of transactionsInRange(from, to)) if (countsForLimit(t) && t.categoryId === b.categoryId) spent += baseAmount(t);
     }
   } else {
     limit = Number(s.budgetTotal) || 0;

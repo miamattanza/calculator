@@ -46,6 +46,35 @@ export function renderBudgets(root) {
   }
 }
 
+// ---- «Не учитывать избранное» ----
+// Как фильтр в истории: операции со звёздочкой можно исключить из лимитов
+// (например, крупные разовые покупки). Под переключателем — сумма избранного
+// за месяц и входит ли она сейчас в лимит.
+const FAV_STAR_ICON = '<svg viewBox="0 0 24 24"><defs><linearGradient id="favStarB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarB)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>';
+
+function renderFavToggle(root, base, detailed) {
+  const st = store.getState();
+  const on = !!st.settings.budgetNoFav;
+  const ids = detailed ? new Set(st.budgets.map((b) => b.categoryId)) : null;
+  const fav = store.monthFavExpense(ids);
+  const favToggle = toggle(on, async (v) => { await store.setSetting('budgetNoFav', v); });
+  const sumLine = fav.count
+    ? el('.budget-fav-sum' + (on ? '.out' : ''), {}, [
+        el('span.budget-fav-amt', { text: money(fav.sum, base) }),
+        el('span', { text: ' · ' + t(on ? 'budget_fav_out' : 'budget_fav_in') }),
+      ])
+    : el('.budget-fav-sum.none', { text: t('budget_fav_none') });
+  root.appendChild(el('.settings-group.budget-fav', {}, [
+    el('.setting-row', {}, [
+      el('span.filter-group-icon.fav', { 'aria-hidden': 'true', html: FAV_STAR_ICON }),
+      el('.setting-label', { text: t('fav_exclude') }),
+      favToggle,
+    ]),
+    sumLine,
+  ]));
+  root.appendChild(el('.setting-hint.budget-hint.budget-fav-hint', { text: t('budget_fav_hint') }));
+}
+
 // ---- Общий лимит ----
 
 function renderTotal(root, base) {
@@ -67,6 +96,8 @@ function renderTotal(root, base) {
     ]),
   ]);
   root.appendChild(card);
+  // Сразу под лимитом — учитывать ли избранное (видно, о какой сумме речь).
+  if (total > 0) renderFavToggle(root, base, false);
   // Что такое общий лимит и как работает кружок на главном экране.
   const sym = (CURRENCIES[base] && CURRENCIES[base].symbol) || base;
   root.appendChild(el('.setting-hint.budget-hint', { text: t('budget_total_hint', { cur: sym }) }));
@@ -127,6 +158,7 @@ function renderDetailed(root, base) {
       ]),
     ]));
   }
+  renderFavToggle(root, base, true);
 }
 
 function openBudgetForm(existing) {
