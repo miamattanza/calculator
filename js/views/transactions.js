@@ -1916,19 +1916,24 @@ export function wrapSwipeRow(content, trx) {
 // Линии делят полосу по золотому сечению: средняя длиннее крайних в φ≈1,618
 // раза (флекс-доли 1 : φ : 1 в CSS). Сумма — итог дня в основной валюте,
 // без копеек (кроме сумм меньше 1), тем же шрифтом и цветом, что и дата.
-export function dayHeader(iso, tot, base) {
+export function dayHeader(iso, tot, base, opts = {}) {
   // tot — итог дня из dayTotals: { net, allPending } (или просто число).
   const net = typeof tot === 'number' ? tot : (tot ? tot.net : 0);
   const faded = !!(tot && tot.allPending);   // день только из запланированных
   const r = Math.abs(net) > 0 && Math.abs(net) < 1 ? Math.round(net * 100) / 100 : Math.round(net);
-  return el('.trx-day' + (faded ? '.pending' : ''), {}, [
+  // foldable — в конце линии стрелка «свернуть/развернуть день» (в истории).
+  return el('.trx-day' + (faded ? '.pending' : '') + (opts.foldable ? '.foldable' : ''), {}, [
     el('span.trx-day-line'),
     el('span.trx-day-label', { text: dayLabel(iso) }),
     el('span.trx-day-line.mid'),
     el('span.trx-day-sum', { text: money(Math.abs(r), base) }),
     el('span.trx-day-line'),
+    opts.foldable ? el('span.trx-day-fold', { 'aria-hidden': 'true', html: FOLD_CHEVRON }) : null,
   ]);
 }
+
+// Стрелка-треугольник сворачивания дня: вниз — день раскрыт, вправо — свёрнут.
+export const FOLD_CHEVRON = '<svg viewBox="0 0 12 12"><path d="M2.2 4.1 L6 8.3 L9.8 4.1Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
 
 // Итоги по дням (доходы со знаком «+», расходы со знаком «−»).
 // День только из запланированных операций — заголовок тоже полупрозрачный.

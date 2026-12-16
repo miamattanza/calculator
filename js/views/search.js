@@ -6,7 +6,7 @@ import { t } from '../i18n.js';
 import { el, clear, sheet, field, rowCols, catIcon, toggle } from '../dom.js';
 import { money, signedMoney, CURRENCIES, dateISO, daysBetween } from '../format.js';
 import { daysWord } from './forecast.js';
-import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, pendingClass } from './transactions.js';
+import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, pendingClass, FOLD_CHEVRON } from './transactions.js';
 
 export function openSearch(initial = {}) {
   const base = store.baseCurrency();
@@ -136,10 +136,68 @@ export function openSearch(initial = {}) {
   const summary = el('.search-summary');
   const results = el('.search-results');
 
+  // Сворачивание дней: свёрнутые даты живут, пока открыта история (переживают
+  // перерисовку списка после правок/удаления). Над списком — «Свернуть все» /
+  // «Развернуть все» (одна кнопка, надпись по состоянию).
+  const folded = new Set();
+  let dayList = [];   // [{ iso, header, group }] текущего списка
+  const foldAllLbl = el('span');
+  const foldAllBtn = el('button.fold-all', { type: 'button' }, [
+    el('span.fold-all-icon', { 'aria-hidden': 'true', html: FOLD_CHEVRON }), foldAllLbl,
+  ]);
+  const foldBar = el('.fold-bar', {}, [foldAllBtn]);
+  const syncFoldAll = () => {
+    const allFolded = dayList.length > 0 && dayList.every((d) => folded.has(d.iso));
+    foldAllLbl.textContent = t(allFolded ? 'unfold_all' : 'fold_all');
+    foldAllBtn.classList.toggle('is-folded', allFolded);
+    foldBar.hidden = dayList.length < 2;
+  };
+  foldAllBtn.addEventListener('click', () => {
+    const fold = !dayList.every((d) => folded.has(d.iso));
+    const todo = dayList.filter((d) => folded.has(d.iso) !== fold);
+    if (fold) todo.forEach((d) => folded.add(d.iso)); else todo.forEach((d) => folded.delete(d.iso));
+    setFolded(todo, fold, true);
+    syncFoldAll();
+  });
+  const reduced = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  // Плавно схлопывает/раскрывает карточки дней по высоте. Сначала все замеры,
+  // потом все записи — без лишних пересчётов раскладки при «Свернуть все».
+  function setFolded(list, fold, animate) {
+    const anim = animate && !reduced();
+    list.forEach((d) => { d.header.classList.toggle('folded', fold); d.header.setAttribute('aria-expanded', fold ? 'false' : 'true'); });
+    if (!anim) { list.forEach((d) => { d.group.classList.toggle('folded', fold); }); return; }
+    const EASE = 'height .28s cubic-bezier(.3,.7,.4,1), opacity .22s ease';
+    if (fold) {
+      const hs = list.map((d) => d.group.offsetHeight);
+      list.forEach((d, i) => {
+        const g = d.group;
+        clearTimeout(g._foldT);
+        g.style.transition = 'none'; g.style.height = hs[i] + 'px'; g.style.overflow = 'hidden';
+      });
+      void results.offsetHeight;
+      list.forEach((d) => {
+        const g = d.group;
+        g.style.transition = EASE; g.style.height = '0px'; g.style.opacity = '0';
+        g._foldT = setTimeout(() => { g.classList.add('folded'); g.style.cssText = ''; }, 300);
+      });
+    } else {
+      list.forEach((d) => { const g = d.group; clearTimeout(g._foldT); g.style.cssText = ''; g.classList.remove('folded'); });
+      const hs = list.map((d) => d.group.offsetHeight);
+      list.forEach((d) => { const g = d.group; g.style.transition = 'none'; g.style.height = '0px'; g.style.opacity = '0'; g.style.overflow = 'hidden'; });
+      void results.offsetHeight;
+      list.forEach((d, i) => {
+        const g = d.group;
+        g.style.transition = EASE; g.style.height = hs[i] + 'px'; g.style.opacity = '1';
+        g._foldT = setTimeout(() => { g.style.cssText = ''; }, 300);
+      });
+    }
+  }
+
   const body = el('.form', {}, [
     searchRow,
     filterPanel,
     summary,
+    foldBar,
     results,
   ]);
 
@@ -161,7 +219,7 @@ export function openSearch(initial = {}) {
     const avg = net / days;
     const avgTxt = Math.abs(avg) > 0 && Math.abs(avg) < 1 ? signedMoney(Math.round(avg * 100) / 100, base) : signedMoney(Math.round(avg), base);
     clear(summary);
-    summary.append(
+    summary.append(...[
       // Открыто из аналитики — какой период показан (пока даты в фильтре не меняли).
       initial.period && f.dateFrom === initial.dateFrom && f.dateTo === initial.dateTo
         ? el('.search-summary-period', { text: initial.period }) : null,
@@ -170,28 +228,43 @@ export function openSearch(initial = {}) {
         el('span', { text: t('avg_per_day', { sum: avgTxt }) }),
         el('span.search-summary-days', { text: ' (' + t('avg_days', { n: days, d: daysWord(days) }) + ')' }),
       ]) : null,
-    );
+    ].filter(Boolean));
     // Отметка на кнопке, если задан хотя бы один дополнительный фильтр.
     const adv = !!(f.categoryId || f.dateFrom || f.dateTo || f.amountMin || f.amountMax || f.noFav);
     filterBtn.classList.toggle('has-filters', adv);
     clear(results);
+    dayList = [];
     if (!list.length) {
       results.appendChild(el('.empty-inline', { text: t('nothing_found') }));
+      syncFoldAll();
       return;
     }
     // Группировка по дням: заголовок дня (сегодня / вчера / «25 июля 2026»)
-    // + карточка-группа. Соседние дни чуть отличаются оттенком.
+    // + карточка-группа. Соседние дни чуть отличаются оттенком. Тап по строке
+    // дня (стрелка в её конце) сворачивает/разворачивает этот день.
     let last = null, group = null, alt = false;
     const totals = dayTotals(list);
     for (const trx of list) {
       if (trx.date !== last) {
-        results.appendChild(dayHeader(trx.date, totals.get(trx.date), base));
+        const header = dayHeader(trx.date, totals.get(trx.date), base, { foldable: true });
         last = trx.date; alt = !alt;
         group = el('.trx-group' + (alt ? '.alt' : ''));
-        results.appendChild(group);
+        const d = { iso: trx.date, header, group };
+        header.setAttribute('role', 'button');
+        header.addEventListener('click', () => {
+          const fold = !folded.has(d.iso);
+          if (fold) folded.add(d.iso); else folded.delete(d.iso);
+          if (navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
+          setFolded([d], fold, true);
+          syncFoldAll();
+        });
+        dayList.push(d);
+        results.append(header, group);
       }
       group.appendChild(row(trx));
     }
+    setFolded(dayList.filter((d) => folded.has(d.iso)), true, false);
+    syncFoldAll();
   }
 
   function row(trx) {
