@@ -78,7 +78,7 @@ export function openSearch(initial = {}) {
     onClick: () => {
       Object.keys(f).forEach((k) => { f[k] = ''; });
       f.type = initial.type || '';
-      f.noFav = false; favToggle.querySelector('input').checked = false;
+      f.noFav = false; syncFavInputs();
       renderCatBtn(); if (currencySelect) currencySelect.value = '';
       dateFrom.value = ''; dateTo.value = ''; amtMin.value = ''; amtMax.value = '';
       run();
@@ -106,7 +106,13 @@ export function openSearch(initial = {}) {
 
   // «Не учитывать избранное» — операции со звёздочкой (двойной тап по строке)
   // не попадают в результаты и в сумму «Найдено».
-  const favToggle = toggle(false, (v) => { f.noFav = v; run(); });
+  // Переключатель продублирован над списком (рядом со «Свернуть все»): оба
+  // показывают одно и то же состояние f.noFav.
+  const setNoFav = (v) => { f.noFav = !!v; syncFavInputs(); run(); };
+  const favToggle = toggle(false, setNoFav);
+  const favToggle2 = toggle(false, setNoFav);
+  favToggle2.classList.add('sm');
+  const syncFavInputs = () => { for (const tg of [favToggle, favToggle2]) tg.querySelector('input').checked = !!f.noFav; };
   const favRow = el('.filter-group.filter-fav', {}, [
     el('.filter-group-title', {}, [
       el('span.filter-group-icon.fav', { 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24"><defs><linearGradient id="favStarF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarF)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>' }),
@@ -145,12 +151,43 @@ export function openSearch(initial = {}) {
   const foldAllBtn = el('button.fold-all', { type: 'button' }, [
     el('span.fold-all-icon', { 'aria-hidden': 'true', html: FOLD_CHEVRON }), foldAllLbl,
   ]);
-  const foldBar = el('.fold-bar', {}, [foldAllBtn]);
+  // Шкалы на свёрнутых днях: полоса длиной по сумме дня (самый «дорогой»
+  // день — вся ширина), как в аналитике. Кнопка видна, когда что-то свёрнуто.
+  const barsBtn = el('button.day-bars-btn', { type: 'button', 'aria-label': t('day_bars'), title: t('day_bars'), html:
+    '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="4.5" width="16" height="3.6" rx="1.8"/><rect x="3" y="10.2" width="9" height="3.6" rx="1.8"/><rect x="3" y="15.9" width="13" height="3.6" rx="1.8"/></svg>' });
+  const applyBars = (on, animate) => {
+    results.classList.toggle('day-bars', on);
+    barsBtn.classList.toggle('on', on);
+    barsBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on && animate && !reduced()) {
+      results.classList.add('bars-enter');
+      void results.offsetWidth;
+      requestAnimationFrame(() => results.classList.remove('bars-enter'));
+    }
+  };
+  barsBtn.addEventListener('click', () => {
+    const on = !results.classList.contains('day-bars');
+    if (navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
+    applyBars(on, true);
+    clearTimeout(barsBtn._t);
+    barsBtn._t = setTimeout(() => store.setSetting('histDayBars', on), 450);
+  });
+  const favMini = el('label.fold-fav', {}, [
+    el('span.fold-fav-icon', { 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24"><defs><linearGradient id="favStarH" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarH)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>' }),
+    el('span.fold-fav-text', { text: t('fav_exclude') }),
+  ]);
+  const foldBar = el('.fold-bar', {}, [
+    el('.fold-fav-wrap', {}, [favMini, favToggle2]),
+    el('.fold-actions', {}, [barsBtn, foldAllBtn]),
+  ]);
+  // Тап по звезде/тексту тоже переключает (как подпись к переключателю).
+  favMini.addEventListener('click', (e) => { e.preventDefault(); setNoFav(!f.noFav); });
   const syncFoldAll = () => {
     const allFolded = dayList.length > 0 && dayList.every((d) => folded.has(d.iso));
     foldAllLbl.textContent = t(allFolded ? 'unfold_all' : 'fold_all');
     foldAllBtn.classList.toggle('is-folded', allFolded);
-    foldBar.hidden = dayList.length < 2;
+    foldAllBtn.hidden = dayList.length < 2;
+    barsBtn.hidden = !dayList.some((d) => folded.has(d.iso));
   };
   foldAllBtn.addEventListener('click', () => {
     const fold = !dayList.every((d) => folded.has(d.iso));
@@ -192,6 +229,8 @@ export function openSearch(initial = {}) {
       });
     }
   }
+
+  applyBars(!!store.getState().settings.histDayBars, false);
 
   const body = el('.form', {}, [
     searchRow,
@@ -244,9 +283,18 @@ export function openSearch(initial = {}) {
     // дня (стрелка в её конце) сворачивает/разворачивает этот день.
     let last = null, group = null, alt = false;
     const totals = dayTotals(list);
+    const maxDay = Math.max(1e-9, ...[...totals.values()].map((x) => Math.abs(x.net)));
     for (const trx of list) {
       if (trx.date !== last) {
         const header = dayHeader(trx.date, totals.get(trx.date), base, { foldable: true });
+        // Шкала дня (видна в режиме шкал на свёрнутом дне вместо линий).
+        const tot = totals.get(trx.date);
+        const amt = Math.abs(tot ? tot.net : 0);
+        const len = amt > 0 ? Math.max(3, Math.round(amt / maxDay * 100)) : 0;
+        header.insertBefore(el('span.trx-day-track', {}, [
+          el('span.trx-day-fill', { class: (tot && tot.net > 0) ? 'income' : '', style: { '--bar': len + '%' } }),
+          el('span.trx-day-tlabel', { text: header.querySelector('.trx-day-label').textContent }),
+        ]), header.firstChild);
         last = trx.date; alt = !alt;
         group = el('.trx-group' + (alt ? '.alt' : ''));
         const d = { iso: trx.date, header, group };

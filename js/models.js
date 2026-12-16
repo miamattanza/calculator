@@ -1,6 +1,6 @@
 // models.js — фабрики сущностей и данные по умолчанию.
 
-export const APP_VERSION = '2.34';
+export const APP_VERSION = '2.35';
 
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -119,6 +119,7 @@ export const DEFAULT_SETTINGS = {
   sumPlusLeft: false,   // кнопка «+» (сложение сумм) слева (над «1») вместо справа (над «3»)
   forecastUnlockedShown: false, // сообщение «прогноз и планирование доступны» уже показано
   budgetNoFav: false, // лимиты: не учитывать операции со звёздочкой
+  histDayBars: false, // история: шкалы сумм на свёрнутых днях
   confirmTrxDelete: true, // спрашивать перед удалением операции (выкл. — сразу, с «Отменить»)
   soundFeedback: false, // звуковой сигнал при записи операции (вибро — всегда)
   pendingVisual: 'wave', // вид напоминания о наступивших запланированных: 'wave' (волна) | 'glow' (подсветка)
