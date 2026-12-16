@@ -4,7 +4,7 @@
 import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { el, clear, sheet, field, segmented, toast, confirmDialog, actionToast, choiceDialog, catIcon, fromTouch, attachLongPress, inputCaretFromX } from '../dom.js';
-import { money, signedMoney, formatDate, dateISO, addDays, daysBetween, CURRENCIES, roundRate, locale } from '../format.js';
+import { money, compactMoney, signedMoney, formatDate, dateISO, addDays, daysBetween, CURRENCIES, roundRate, locale } from '../format.js';
 import { openSearch } from './search.js';
 import { openCategoryEditor, openConverter, openRateDialog } from './settings.js';
 import { ensureRate, wheelCurrencies } from '../rates.js';
@@ -1597,7 +1597,10 @@ export function renderHome(root) {
   // переключателем «основная ⇄ текущая валюта» (как выключатель света) и суммой
   // трат (в «Доходах» — поступлений) за текущий месяц в выбранной валюте.
   const [mFrom, mTo] = store.periodRange('month');
-  const monthTx = store.transactionsInRange(mFrom, mTo).filter((x) => x.type === homeMode);
+  // «Не учитывать избранное» — общий переключатель с историей (настройка histNoFav).
+  const noFav = !!settings.histNoFav;
+  const monthAll = store.transactionsInRange(mFrom, mTo).filter((x) => x.type === homeMode);
+  let monthTx = noFav ? monthAll.filter((x) => !x.fav) : monthAll;
   const curCur = store.currentCurrency();
   const hasSwitch = curCur !== base;
   const useCur = hasSwitch && settings.histTotalCur === 'current';
@@ -1608,11 +1611,37 @@ export function renderHome(root) {
     const r = store.rateToBase(c) || 1;
     return monthTx.reduce((sum, x) => sum + (x.currency === c ? Number(x.amount) || 0 : store.baseAmount(x) / r), 0);
   };
-  const totCur = useCur ? curCur : base;
   const monthLbl = formatDate(mFrom, { month: 'long' });
   const curLabel = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
-  const totalBox = el('.hist-total-box', { class: (hasSwitch ? 'has-switch' : '') + (useCur ? ' on' : '') });
-  const sumEl = el('.hist-total-sum', { text: money(Math.round(monthTotalIn(totCur)), totCur) });
+  const totalBox = el('.hist-total-box', { class: (hasSwitch ? 'has-switch' : '') + (useCur ? ' on' : '') + (noFav ? ' nofav' : '') });
+  // Сумма — две надписи в одной ячейке сетки (основная и текущая валюта), видна
+  // одна: ширина блока = ширине более длинной, и при переключении он не
+  // «раздувается». От миллиона — тысячи с «К» (8 452К ₹).
+  const kLetter = t('thousand_k');
+  const sumText = (c) => compactMoney(Math.round(monthTotalIn(c)), c, kLetter);
+  const sumBase = el('span.hts-v.base', { text: sumText(base) });
+  const sumCur = hasSwitch ? el('span.hts-v.cur', { text: sumText(curCur) }) : null;
+  const sumEl = el('.hist-total-sum', {}, [sumBase, sumCur]);
+  const topRow = el('.hist-total-top');
+  // Звёздочка-переключатель «Не учитывать избранное» (третий дубль: фильтр
+  // истории, строка над историей и здесь). Вкл — звезда зачёркнута.
+  const favSw = el('button.hist-fav-switch', {
+    type: 'button', role: 'switch', 'aria-checked': noFav ? 'true' : 'false', 'aria-label': t('fav_exclude'), title: t('fav_exclude'),
+    html: '<svg class="hfs-star" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="favStarM" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarM)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/><path class="hfs-slash" d="M3.5 3.5 L20.5 20.5" stroke="var(--card)" stroke-width="4.2" stroke-linecap="round"/><path class="hfs-slash" d="M3.5 3.5 L20.5 20.5" stroke="var(--text-2)" stroke-width="1.8" stroke-linecap="round"/></svg><span class="hcs-track"><span class="hcs-knob"></span></span>',
+    onClick: () => {
+      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+      const on = !totalBox.classList.contains('nofav');
+      totalBox.classList.toggle('nofav', on);
+      favSw.setAttribute('aria-checked', on ? 'true' : 'false');
+      // Сумма меняется сразу, настройка сохраняется после анимации.
+      monthTx = on ? monthAll.filter((x) => !x.fav) : monthAll;
+      sumBase.textContent = sumText(base);
+      if (sumCur) sumCur.textContent = sumText(curCur);
+      clearTimeout(totalBox._f);
+      totalBox._f = setTimeout(() => store.setSetting('histNoFav', on), 260);
+    },
+  });
+  topRow.appendChild(favSw);
   if (hasSwitch) {
     const sw = el('button.hist-cur-switch', {
       type: 'button', role: 'switch', 'aria-checked': useCur ? 'true' : 'false',
@@ -1623,8 +1652,6 @@ export function renderHome(root) {
         const on = !totalBox.classList.contains('on');
         totalBox.classList.toggle('on', on);
         sw.setAttribute('aria-checked', on ? 'true' : 'false');
-        const c = on ? curCur : base;
-        sumEl.textContent = money(Math.round(monthTotalIn(c)), c);
         clearTimeout(totalBox._t);
         totalBox._t = setTimeout(() => store.setSetting('histTotalCur', on ? 'current' : 'base'), 260);
       },
@@ -1633,9 +1660,9 @@ export function renderHome(root) {
       el('span.hcs-track', {}, [el('span.hcs-knob')]),
       el('span.hcs-label.right', { text: curLabel(curCur) }),
     ]);
-    totalBox.appendChild(sw);
+    topRow.append(el('span.hist-total-sep', { 'aria-hidden': 'true' }), sw);
   }
-  totalBox.appendChild(sumEl);
+  totalBox.append(topRow, sumEl);
   const head = el('.mini-hist-head', {}, [
     el('.mini-hist-left', {}, [
       el('span.mini-hist-title', { text: t('history') }),

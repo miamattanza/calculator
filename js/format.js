@@ -80,6 +80,23 @@ export function money(amount, currency = 'RUB') {
   }
 }
 
+// Компактная сумма для тесных мест: от миллиона (7+ знаков) — тысячи с буквой
+// «К» (8 451 987 → «8 452К ₹», округление вверх). Меньше — как money().
+export function compactMoney(amount, currency = 'RUB', kLetter = 'K') {
+  const n = Number(amount) || 0;
+  if (Math.abs(n) < 1e6) return money(n, currency);
+  const k = Math.sign(n) * Math.ceil(Math.abs(n) / 1000);
+  try {
+    const parts = new Intl.NumberFormat(locale(), { style: 'currency', currency, maximumFractionDigits: 0 }).formatToParts(k);
+    let last = -1;
+    parts.forEach((p, i) => { if (p.type === 'integer' || p.type === 'group') last = i; });
+    return parts.map((p, i) => p.value + (i === last ? kLetter : '')).join('');
+  } catch {
+    const sym = (CURRENCIES[currency] && CURRENCIES[currency].symbol) || currency;
+    return `${k.toLocaleString(locale())}${kLetter} ${sym}`;
+  }
+}
+
 // Число со знаком (+/−) для доходов/расходов.
 export function signedMoney(amount, currency = 'RUB') {
   const n = Number(amount) || 0;

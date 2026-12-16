@@ -386,7 +386,20 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 .hist-total-box { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0;
   padding: 5px 10px 6px; border-radius: 12px; background: var(--card);
   box-shadow: 0 1px 4px rgba(0,0,0,.10), inset 0 0 0 1px var(--sep); }
-.hist-total-sum { font-size: 15px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hist-total-sum { display: grid; justify-items: end; font-size: 15px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Обе суммы в одной ячейке: блок по ширине длинной, видна только выбранная. */
+.hts-v { grid-area: 1 / 1; }
+.hist-total-box.has-switch.on .hts-v.base, .hist-total-box.has-switch:not(.on) .hts-v.cur { visibility: hidden; }
+.hist-total-top { display: flex; align-items: center; gap: 7px; }
+.hist-total-sep { width: 1px; height: 13px; background: var(--sep-strong, var(--sep)); }
+/* Звёздочка «Не учитывать избранное»: мини-переключатель; вкл — звезда зачёркнута. */
+.hist-fav-switch { display: flex; align-items: center; gap: 4px; padding: 0; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.hfs-star { width: 14px; height: 14px; display: block; transition: opacity .2s; }
+.hfs-slash { display: none; }
+.hist-total-box.nofav .hfs-slash { display: inline; }
+.hist-total-box.nofav .hfs-star { opacity: .8; }
+.hist-total-box.nofav .hist-fav-switch .hcs-track { background: var(--green); }
+.hist-total-box.nofav .hist-fav-switch .hcs-knob { transform: translateX(13px); }
 .hist-total-box.on .hist-total-sum { color: var(--accent); }
 /* Переключатель «основная ⇄ текущая»: подписи по краям, бегунок щёлкает влево/вправо. */
 .hist-cur-switch { display: flex; align-items: center; gap: 5px; padding: 0; background: none; cursor: pointer; }
@@ -394,10 +407,10 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 .hist-total-box:not(.on) .hcs-label.left, .hist-total-box.on .hcs-label.right { color: var(--text); }
 .hcs-track { position: relative; width: 30px; height: 17px; border-radius: 9px; background: var(--fill-2);
   box-shadow: inset 0 1px 2px rgba(0,0,0,.18); transition: background .2s; }
-.hist-total-box.on .hcs-track { background: var(--accent); }
+.hist-total-box.on .hist-cur-switch .hcs-track { background: var(--accent); }
 .hcs-knob { position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff;
   box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .22s cubic-bezier(.34,1.4,.5,1); }
-.hist-total-box.on .hcs-knob { transform: translateX(13px); }
+.hist-total-box.on .hist-cur-switch .hcs-knob { transform: translateX(13px); }
 .mini-more { display: block; width: 100%; text-align: center; color: var(--accent); font-size: 14px; font-weight: 600; padding: 12px 0 4px; }
 .mini-empty { text-align: center; color: var(--text-3); padding: 16px; font-size: 15px; }
 

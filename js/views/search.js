@@ -78,7 +78,7 @@ export function openSearch(initial = {}) {
     onClick: () => {
       Object.keys(f).forEach((k) => { f[k] = ''; });
       f.type = initial.type || '';
-      f.noFav = false; syncFavInputs();
+      f.noFav = false; syncFavInputs(); saveNoFav();
       renderCatBtn(); if (currencySelect) currencySelect.value = '';
       dateFrom.value = ''; dateTo.value = ''; amtMin.value = ''; amtMax.value = '';
       run();
@@ -108,9 +108,12 @@ export function openSearch(initial = {}) {
   // не попадают в результаты и в сумму «Найдено».
   // Переключатель продублирован над списком (рядом со «Свернуть все»): оба
   // показывают одно и то же состояние f.noFav.
-  const setNoFav = (v) => { f.noFav = !!v; syncFavInputs(); run(); };
-  const favToggle = toggle(false, setNoFav);
-  const favToggle2 = toggle(false, setNoFav);
+  // Состояние общее с главным экраном (звёздочка у итога месяца): настройка histNoFav.
+  f.noFav = !!store.getState().settings.histNoFav;
+  const saveNoFav = () => { if (!!store.getState().settings.histNoFav !== f.noFav) store.setSetting('histNoFav', f.noFav); };
+  const setNoFav = (v) => { f.noFav = !!v; syncFavInputs(); run(); saveNoFav(); };
+  const favToggle = toggle(f.noFav, setNoFav);
+  const favToggle2 = toggle(f.noFav, setNoFav);
   favToggle2.classList.add('sm');
   const syncFavInputs = () => { for (const tg of [favToggle, favToggle2]) tg.querySelector('input').checked = !!f.noFav; };
   const favRow = el('.filter-group.filter-fav', {}, [
