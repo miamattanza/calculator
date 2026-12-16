@@ -244,10 +244,13 @@ export function openSearch(initial = {}) {
   ]);
 
   function run() {
-    const list = store.searchTransactions(f);
+    // «Не учитывать избранное» не прячет операции: они остаются в списке
+    // полупрозрачными, но в итог, счётчик и суммы дней не входят.
+    const list = store.searchTransactions({ ...f, noFav: false });
+    const counted = f.noFav ? list.filter((x) => !x.fav) : list;
     // Запланированные (ещё не подтверждённые) операции видны в списке, но в
     // итог и среднее за день не входят — как и в балансе.
-    const net = list.reduce((s, trx) => s + (trx.pending ? 0 : store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1)), 0);
+    const net = counted.reduce((s, trx) => s + (trx.pending ? 0 : store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1)), 0);
     // Итог без копеек; ниже — в среднем за день: сумма найденного / дни
     // использования приложения (с первой записи по сегодня; если задан период
     // в фильтре — по нему, но не раньше первой записи и не позже сегодня).
@@ -265,8 +268,8 @@ export function openSearch(initial = {}) {
       // Открыто из аналитики — какой период показан (пока даты в фильтре не меняли).
       initial.period && f.dateFrom === initial.dateFrom && f.dateTo === initial.dateTo
         ? el('.search-summary-period', { text: initial.period }) : null,
-      el('.search-summary-main', { text: t('found_sum', { n: list.length, sum: signedMoney(Math.round(net), base) }) }),
-      list.length ? el('.search-summary-avg', {}, [
+      el('.search-summary-main', { text: t('found_sum', { n: counted.length, sum: signedMoney(Math.round(net), base) }) }),
+      counted.length ? el('.search-summary-avg', {}, [
         el('span', { text: t('avg_per_day', { sum: avgTxt }) }),
         el('span.search-summary-days', { text: ' (' + t('avg_days', { n: days, d: daysWord(days) }) + ')' }),
       ]) : null,
@@ -285,7 +288,7 @@ export function openSearch(initial = {}) {
     // + карточка-группа. Соседние дни чуть отличаются оттенком. Тап по строке
     // дня (стрелка в её конце) сворачивает/разворачивает этот день.
     let last = null, group = null, alt = false;
-    const totals = dayTotals(list);
+    const totals = dayTotals(list, { skipFav: f.noFav });
     const maxDay = Math.max(1e-9, ...[...totals.values()].map((x) => Math.abs(x.net)));
     for (const trx of list) {
       if (trx.date !== last) {
@@ -329,7 +332,9 @@ export function openSearch(initial = {}) {
       ]),
       trxAmountNode(trx),
     ]);
-    return wrapSwipeRow(row, trx);
+    const wrap = wrapSwipeRow(row, trx);
+    wrap.classList.toggle('fav-excluded', !!(f.noFav && trx.fav));
+    return wrap;
   }
 
   run();

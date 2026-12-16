@@ -391,15 +391,21 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 .hts-v { grid-area: 1 / 1; }
 .hist-total-box.has-switch.on .hts-v.base, .hist-total-box.has-switch:not(.on) .hts-v.cur { visibility: hidden; }
 .hist-total-top { display: flex; align-items: center; gap: 7px; }
-.hist-total-sep { width: 1px; height: 13px; background: var(--sep-strong, var(--sep)); }
-/* Звёздочка «Не учитывать избранное»: мини-переключатель; вкл — звезда зачёркнута. */
-.hist-fav-switch { display: flex; align-items: center; gap: 4px; padding: 0; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.hfs-star { width: 14px; height: 14px; display: block; transition: opacity .2s; }
+/* Справа от «История»: два отдельных окошка — «избранное» и итог месяца. */
+.hist-head-right { display: flex; align-items: stretch; gap: 8px; flex-shrink: 0; }
+/* Окошко «Не учитывать избранное»: звезда над мини-переключателем; вкл —
+   звезда зачёркнута, переключатель зелёный. */
+.hist-fav-box { display: flex; align-items: center; justify-content: center; padding: 5px 9px 6px; border-radius: 12px; background: var(--card);
+  box-shadow: 0 1px 4px rgba(0,0,0,.10), inset 0 0 0 1px var(--sep); }
+.hist-fav-switch { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.hfs-star { width: 16px; height: 16px; display: block; transition: opacity .2s; }
 .hfs-slash { display: none; }
-.hist-total-box.nofav .hfs-slash { display: inline; }
-.hist-total-box.nofav .hfs-star { opacity: .8; }
-.hist-total-box.nofav .hist-fav-switch .hcs-track { background: var(--green); }
-.hist-total-box.nofav .hist-fav-switch .hcs-knob { transform: translateX(13px); }
+.hist-fav-box.nofav .hfs-slash { display: inline; }
+.hist-fav-box.nofav .hfs-star { opacity: .8; }
+.hist-fav-box.nofav .hcs-track { background: var(--green); }
+.hist-fav-box.nofav .hcs-knob { transform: translateX(13px); }
+/* Избранная операция при «Не учитывать избранное» — полупрозрачная (в сумму не входит). */
+.swipe-wrap.fav-excluded .swipe-content > * { opacity: .38; transition: opacity .2s; }
 .hist-total-box.on .hist-total-sum { color: var(--accent); }
 /* Переключатель «основная ⇄ текущая»: подписи по краям, бегунок щёлкает влево/вправо. */
 .hist-cur-switch { display: flex; align-items: center; gap: 5px; padding: 0; background: none; cursor: pointer; }

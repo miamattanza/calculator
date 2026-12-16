@@ -1613,7 +1613,7 @@ export function renderHome(root) {
   };
   const monthLbl = formatDate(mFrom, { month: 'long' });
   const curLabel = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
-  const totalBox = el('.hist-total-box', { class: (hasSwitch ? 'has-switch' : '') + (useCur ? ' on' : '') + (noFav ? ' nofav' : '') });
+  const totalBox = el('.hist-total-box', { class: (hasSwitch ? 'has-switch' : '') + (useCur ? ' on' : '') });
   // Сумма — две надписи в одной ячейке сетки (основная и текущая валюта), видна
   // одна: ширина блока = ширине более длинной, и при переключении он не
   // «раздувается». От миллиона — тысячи с «К» (8 452К ₹).
@@ -1630,8 +1630,12 @@ export function renderHome(root) {
     html: '<svg class="hfs-star" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="favStarM" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarM)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/><path class="hfs-slash" d="M3.5 3.5 L20.5 20.5" stroke="var(--card)" stroke-width="4.2" stroke-linecap="round"/><path class="hfs-slash" d="M3.5 3.5 L20.5 20.5" stroke="var(--text-2)" stroke-width="1.8" stroke-linecap="round"/></svg><span class="hcs-track"><span class="hcs-knob"></span></span>',
     onClick: () => {
       if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
-      const on = !totalBox.classList.contains('nofav');
-      totalBox.classList.toggle('nofav', on);
+      const on = !favBox.classList.contains('nofav');
+      favBox.classList.toggle('nofav', on);
+      // Избранные строки мини-истории сразу становятся полупрозрачными.
+      for (const w of histWrap.querySelectorAll('.swipe-wrap')) {
+        if (w.querySelector('.trx-icon-wrap.is-fav')) w.classList.toggle('fav-excluded', on);
+      }
       favSw.setAttribute('aria-checked', on ? 'true' : 'false');
       // Сумма меняется сразу, настройка сохраняется после анимации.
       monthTx = on ? monthAll.filter((x) => !x.fav) : monthAll;
@@ -1641,7 +1645,7 @@ export function renderHome(root) {
       totalBox._f = setTimeout(() => store.setSetting('histNoFav', on), 260);
     },
   });
-  topRow.appendChild(favSw);
+  const favBox = el('.hist-fav-box' + (noFav ? '.nofav' : ''), {}, [favSw]);
   if (hasSwitch) {
     const sw = el('button.hist-cur-switch', {
       type: 'button', role: 'switch', 'aria-checked': useCur ? 'true' : 'false',
@@ -1660,15 +1664,16 @@ export function renderHome(root) {
       el('span.hcs-track', {}, [el('span.hcs-knob')]),
       el('span.hcs-label.right', { text: curLabel(curCur) }),
     ]);
-    topRow.append(el('span.hist-total-sep', { 'aria-hidden': 'true' }), sw);
+    topRow.append(sw);
   }
-  totalBox.append(topRow, sumEl);
+  if (hasSwitch) totalBox.appendChild(topRow);
+  totalBox.appendChild(sumEl);
   const head = el('.mini-hist-head', {}, [
     el('.mini-hist-left', {}, [
       el('span.mini-hist-title', { text: t('history') }),
       el('span.mini-hist-month', { text: monthLbl }),
     ]),
-    totalBox,
+    el('.hist-head-right', {}, [favBox, totalBox]),
   ]);
   histWrap.appendChild(head);
   pager.appendChild(histWrap);
@@ -1790,6 +1795,8 @@ export function wrapSwipeRow(content, trx) {
   const noteInput = el('input.swipe-note-input', { type: 'text', placeholder: t('note_ph'), value: trx.note || '' });
   const comment = el('.swipe-comment', {}, [noteInput]);
   const wrap = el('.swipe-wrap', { dataset: { trxId: String(trx.id) } }, [comment, del, content]);
+  // «Не учитывать избранное» включено — избранная операция полупрозрачная.
+  if (trx.fav && store.getState().settings.histNoFav) wrap.classList.add('fav-excluded');
 
   // Избранное: звёздочка на углу иконки категории (~80% на иконке, чуть выходит
   // за её край). Ставится/снимается двойным тапом по строке.
@@ -1809,6 +1816,7 @@ export function wrapSwipeRow(content, trx) {
       if (trx.fav) favHolder.classList.add('fav-pop');
     }
     if (navigator.vibrate) { try { navigator.vibrate(trx.fav ? [8, 40, 8] : 8); } catch (e) {} }
+    if (store.getState().settings.histNoFav) wrap.classList.toggle('fav-excluded', trx.fav);
     // Сохраняем после анимации (сохранение перерисовывает экран).
     clearTimeout(favTimer);
     const val = trx.fav;
@@ -1964,10 +1972,13 @@ export const FOLD_CHEVRON = '<svg viewBox="0 0 12 12"><path d="M2.2 4.1 L6 8.3 L
 
 // Итоги по дням (доходы со знаком «+», расходы со знаком «−»).
 // День только из запланированных операций — заголовок тоже полупрозрачный.
-export function dayTotals(items) {
+// skipFav — «Не учитывать избранное»: избранные в сумму дня не входят (день
+// только из них — заголовок тоже полупрозрачный).
+export function dayTotals(items, opts = {}) {
   const m = new Map();
   for (const trx of items) {
     const d = m.get(trx.date) || { net: 0, allPending: true };
+    if (opts.skipFav && trx.fav) { m.set(trx.date, d); continue; }
     d.net += store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1);
     if (!trx.pending) d.allPending = false;
     m.set(trx.date, d);
