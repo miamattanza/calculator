@@ -290,13 +290,13 @@ export function openSearch(initial = {}) {
     for (const trx of list) {
       if (trx.date !== last) {
         const header = dayHeader(trx.date, totals.get(trx.date), base, { foldable: true });
-        // Шкала дня (видна в режиме шкал на свёрнутом дне вместо линий).
+        // Шкала дня (режим шкал, свёрнутый день): подложка под строкой дня —
+        // дата и сумма остаются на своих местах, вместо линий видна полоса.
         const tot = totals.get(trx.date);
         const amt = Math.abs(tot ? tot.net : 0);
         const len = amt > 0 ? Math.max(3, Math.round(amt / maxDay * 100)) : 0;
         header.insertBefore(el('span.trx-day-track', {}, [
           el('span.trx-day-fill', { class: (tot && tot.net > 0) ? 'income' : '', style: { '--bar': len + '%' } }),
-          el('span.trx-day-tlabel', { text: header.querySelector('.trx-day-label').textContent }),
         ]), header.firstChild);
         last = trx.date; alt = !alt;
         group = el('.trx-group' + (alt ? '.alt' : ''));
@@ -316,6 +316,16 @@ export function openSearch(initial = {}) {
     }
     setFolded(dayList.filter((d) => folded.has(d.iso)), true, false);
     syncFoldAll();
+    fitSumColumn();
+    requestAnimationFrame(fitSumColumn);   // первый показ: лист ещё не в DOM
+  }
+
+  // Полосы шкал у всех дней одной длины: заканчиваются перед самой широкой
+  // суммой списка (суммы прижаты к правому краю и не сдвигаются).
+  function fitSumColumn() {
+    let w = 0;
+    for (const n of results.querySelectorAll('.trx-day-sum')) w = Math.max(w, n.offsetWidth);
+    if (w) results.style.setProperty('--sumw', w + 'px');
   }
 
   function row(trx) {
