@@ -573,7 +573,7 @@ function attachCatSwipe(node, onPrev, onNext) {
 // чертой), чтобы было понятно, что оповещение выключено.
 function budgetRingSvg(ratio, muted) {
   const NS = 'http://www.w3.org/2000/svg';
-  const size = 26, sw = 3.5, r = (size - sw) / 2, cx = size / 2, c = 2 * Math.PI * r;
+  const size = 30, sw = 3, r = (size - sw) / 2, cx = size / 2, c = 2 * Math.PI * r;
   const clamped = Math.max(0, Math.min(1, ratio));
   // Цвет плавно «краснеет» по мере приближения к лимиту: спокойный зелёный →
   // жёлтый → оранжевый → красный (90%) → бордовый при превышении (мигает).
@@ -598,15 +598,23 @@ function budgetRingSvg(ratio, muted) {
   };
   svg.appendChild(mk('var(--sep)'));
   svg.appendChild(mk(color, `${clamped * c} ${c}`));
-  // Отключено: косая черта поверх кольца (как у «выкл»/🔕).
-  if (muted) {
-    const off = size * 0.5 / Math.SQRT2 * 0.62; // длина черты от центра
-    const line = document.createElementNS(NS, 'line');
-    line.setAttribute('x1', cx - off); line.setAttribute('y1', cx + off);
-    line.setAttribute('x2', cx + off); line.setAttribute('y2', cx - off);
-    line.setAttribute('stroke', 'var(--text-2)'); line.setAttribute('stroke-width', 2.2); line.setAttribute('stroke-linecap', 'round');
-    svg.appendChild(line);
-  }
+  // В центре — процент заполнения числом (без «%», чтобы помещалось): «75».
+  // Две цифры — крупнее, три (превышение: «132») — чуть мельче; всегда внутри
+  // кольца. При отключённом уведомлении число остаётся, кольцо приглушено.
+  const pct = Math.min(999, Math.round(Math.max(0, ratio) * 100));
+  const label = String(pct);
+  const txt = document.createElementNS(NS, 'text');
+  txt.setAttribute('x', cx); txt.setAttribute('y', cx);
+  txt.setAttribute('text-anchor', 'middle'); txt.setAttribute('dominant-baseline', 'central');
+  txt.setAttribute('class', 'budget-ring-pct');
+  txt.setAttribute('font-size', label.length >= 3 ? 9 : 11);
+  if (label.length >= 3) txt.setAttribute('letter-spacing', '-0.4');
+  // При превышении кольцо бордовое, а число — ярко-красное (читается и в тёмной теме).
+  txt.setAttribute('fill', muted ? 'var(--text-2)' : (ratio >= 1 ? 'var(--red)' : color));
+  txt.textContent = label;
+  svg.appendChild(txt);
+  svg.setAttribute('aria-label', label + '%');
+  // Отключённое уведомление — кольцо и число приглушены (CSS .muted), без пульса.
   return svg;
 }
 
