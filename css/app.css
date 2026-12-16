@@ -1386,6 +1386,8 @@ body.modal-open { overflow: hidden; }
 .fold-fav-text { flex: none; max-width: 90px; font-size: 13px; font-weight: 600; color: var(--text-2); line-height: 1.2; }
 .fold-actions { display: flex; align-items: center; gap: 5px; flex: none; margin-left: auto; }
 .fold-actions [hidden] { display: none; }
+/* Кнопка шкал держит своё место и когда скрыта — строка не прыгает при «Свернуть». */
+.fold-actions .day-bars-btn[hidden] { display: grid; visibility: hidden; }
 .switch.sm { width: 40px; height: 24px; }
 .switch.sm .switch-thumb { width: 20px; height: 20px; }
 .switch.sm .switch-input:checked + .switch-track .switch-thumb { transform: translateX(16px); }
