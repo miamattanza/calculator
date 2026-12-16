@@ -235,13 +235,10 @@ export function openSearch(initial = {}) {
 
   applyBars(!!store.getState().settings.histDayBars, false);
 
-  const body = el('.form', {}, [
-    searchRow,
-    filterPanel,
-    summary,
-    foldBar,
-    results,
-  ]);
+  // Шапка управления (поиск, фильтры, итог, переключатели) закреплена сверху:
+  // листается только список дней под ней.
+  const head = el('.search-head', {}, [searchRow, filterPanel, summary, foldBar]);
+  const body = el('.form.search-form', {}, [head, results]);
 
   function run() {
     // «Не учитывать избранное» не прячет операции: они остаются в списке
@@ -355,6 +352,9 @@ export function openSearch(initial = {}) {
     });
   });
   const modal = sheet(initial.title || t('search'), body, { full: true, onClose: unsub });
+  // Тень под шапкой, когда список прокручен под неё.
+  const scroller = body.closest('.sheet-body');
+  if (scroller) scroller.addEventListener('scroll', () => head.classList.toggle('stuck', scroller.scrollTop > 4), { passive: true });
   // Открыли уже с фильтром (из аналитики) — клавиатуру не поднимаем, сразу список.
   if (!initial.categoryId) setTimeout(() => queryInput.focus(), 300);
 }

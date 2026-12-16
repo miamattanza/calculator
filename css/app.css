@@ -498,10 +498,11 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 /* ---- Список операций ---- */
 .trx-list { }
 .trx-day { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; color: var(--text-3); margin: 16px 6px 7px; text-transform: capitalize; letter-spacing: 0.3px; }
-/* Полоса дня: ─ Дата ─── Сумма ─. Доли линий 1 : φ : 1 (φ = 1,618) —
-   золотое сечение: средняя линия в 1,618 раза длиннее крайних. */
-.trx-day-line { flex: 1 1 0; min-width: 8px; height: 2px; border-radius: 2px; background: var(--sep); }
-.trx-day-line.mid { flex-grow: 1.618; }
+/* Полоса дня: ─ Дата ───── Сумма ─ ▾ */
+.trx-day-line { flex: 0 0 14px; min-width: 8px; height: 2px; border-radius: 2px; background: var(--sep); }
+/* Дата — от левого края, сумма — от правого (крайние линии фиксированной
+   длины); меняется только средняя линия — ничего не «гуляет» при пересчёте. */
+.trx-day-line.mid { flex: 1 1 0; }
 .trx-day-label, .trx-day-sum { white-space: nowrap; }
 .trx-day-sum { text-transform: none; font-variant-numeric: tabular-nums; }
 .trx-group { background: var(--card); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
@@ -1046,6 +1047,12 @@ body.reordering .key-del .pencil-body { transform: translateX(3px); transition-d
 }
 .filter-panel { display: none; flex-direction: column; gap: 16px; margin-top: 14px; }
 .filter-panel.open { display: flex; }
+/* История: шапка управления закреплена; длинная панель фильтров листается внутри. */
+.search-head { position: sticky; top: -8px; z-index: 5; display: flex; flex-direction: column; gap: 16px;
+  margin: -8px -20px 0; padding: 8px 20px 12px; background: var(--bg-elev); transition: box-shadow .2s; }
+.search-head.stuck { box-shadow: 0 8px 12px -10px rgba(0,0,0,.35); }
+.search-head .filter-panel.open { max-height: 48dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.search-form { gap: 4px; }
 .row-2 { display: flex; gap: 12px; }
 .row-2 > .field { flex: 1; min-width: 0; }
 /* Блоки «Дата» и «Сумма»: отдельные «кубики» с заголовком; внутри — одна строка
