@@ -599,21 +599,20 @@ function budgetRingSvg(ratio, muted) {
   svg.appendChild(mk('var(--sep)'));
   svg.appendChild(mk(color, `${clamped * c} ${c}`));
   // В центре — процент заполнения числом (без «%», чтобы помещалось): «75».
-  // Две цифры — крупнее, три (превышение: «132») — чуть мельче; всегда внутри
-  // кольца. При отключённом уведомлении число остаётся, кольцо приглушено.
-  const pct = Math.min(999, Math.round(Math.max(0, ratio) * 100));
-  const label = String(pct);
-  const txt = document.createElementNS(NS, 'text');
-  txt.setAttribute('x', cx); txt.setAttribute('y', cx);
-  txt.setAttribute('text-anchor', 'middle'); txt.setAttribute('dominant-baseline', 'central');
-  txt.setAttribute('class', 'budget-ring-pct');
-  txt.setAttribute('font-size', label.length >= 3 ? 9 : 11);
-  if (label.length >= 3) txt.setAttribute('letter-spacing', '-0.4');
-  // При превышении кольцо бордовое, а число — ярко-красное (читается и в тёмной теме).
-  txt.setAttribute('fill', muted ? 'var(--text-2)' : (ratio >= 1 ? 'var(--red)' : color));
-  txt.textContent = label;
-  svg.appendChild(txt);
-  svg.setAttribute('aria-label', label + '%');
+  // Только до 99: с превышением лимита числа нет — кольцо бордовое и мигает.
+  // 99,6% не округляем до «100», чтобы не путать с превышением.
+  if (ratio < 1) {
+    const label = String(Math.min(99, Math.round(Math.max(0, ratio) * 100)));
+    const txt = document.createElementNS(NS, 'text');
+    txt.setAttribute('x', cx); txt.setAttribute('y', cx);
+    txt.setAttribute('text-anchor', 'middle'); txt.setAttribute('dominant-baseline', 'central');
+    txt.setAttribute('class', 'budget-ring-pct');
+    txt.setAttribute('font-size', 11);
+    txt.setAttribute('fill', muted ? 'var(--text-2)' : color);
+    txt.textContent = label;
+    svg.appendChild(txt);
+    svg.setAttribute('aria-label', label + '%');
+  }
   // Отключённое уведомление — кольцо и число приглушены (CSS .muted), без пульса.
   return svg;
 }
