@@ -1421,7 +1421,7 @@ body.modal-open { overflow: hidden; }
 .day-bars-btn svg { width: 17px; height: 17px; display: block; }
 .day-bars-btn.on { background: var(--accent); color: #fff; }
 .day-bars-btn:active { opacity: .65; }
-/* Режим шкал: под строкой свёрнутого дня — полоса-подложка от левого края до
+/* Режим шкал: под строкой каждого дня (свёрнутого и развёрнутого) — полоса-подложка от левого края до
    колонки сумм; линии прячутся (место за ними сохраняется), дата и сумма
    остаются ровно там же, где были. Длина заливки — сумма дня относительно
    самого большого дня списка. */
@@ -1431,9 +1431,9 @@ body.modal-open { overflow: hidden; }
   border-radius: 7px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow: hidden; pointer-events: none; }
 .trx-day-fill { position: absolute; left: 0; top: 0; bottom: 0; width: var(--bar); border-radius: 7px; background: color-mix(in srgb, var(--accent) 34%, transparent); transition: width .45s cubic-bezier(.25,.8,.3,1); }
 .trx-day-fill.income { background: color-mix(in srgb, var(--green) 38%, transparent); }
-.search-results.day-bars .trx-day.folded .trx-day-track { display: block; }
-.search-results.day-bars .trx-day.folded .trx-day-line { visibility: hidden; }
-.search-results.day-bars .trx-day.folded .trx-day-label { color: var(--text-2); }
+.search-results.day-bars .trx-day .trx-day-track { display: block; }
+.search-results.day-bars .trx-day .trx-day-line { visibility: hidden; }
+.search-results.day-bars .trx-day .trx-day-label { color: var(--text-2); }
 .search-results.bars-enter .trx-day-fill { width: 0; transition: none; }
 .fold-all { display: inline-flex; align-items: center; gap: 6px; border: 0; background: var(--fill); color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 10px 6px 9px; border-radius: 999px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .fold-all:active { opacity: .65; }

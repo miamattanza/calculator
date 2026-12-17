@@ -154,8 +154,8 @@ export function openSearch(initial = {}) {
   const foldAllBtn = el('button.fold-all', { type: 'button' }, [
     el('span.fold-all-icon', { 'aria-hidden': 'true', html: FOLD_CHEVRON }), foldAllLbl,
   ]);
-  // Шкалы на свёрнутых днях: полоса длиной по сумме дня (самый «дорогой»
-  // день — вся ширина), как в аналитике. Кнопка видна, когда что-то свёрнуто.
+  // Шкалы дней: полоса длиной по сумме дня (самый «дорогой»
+  // день — вся ширина), как в аналитике; при включении — у всех дней.
   const barsBtn = el('button.day-bars-btn', { type: 'button', 'aria-label': t('day_bars'), title: t('day_bars'), html:
     '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="4.5" width="16" height="3.6" rx="1.8"/><rect x="3" y="10.2" width="9" height="3.6" rx="1.8"/><rect x="3" y="15.9" width="13" height="3.6" rx="1.8"/></svg>' });
   const applyBars = (on, animate) => {
@@ -172,6 +172,7 @@ export function openSearch(initial = {}) {
     const on = !results.classList.contains('day-bars');
     if (navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
     applyBars(on, true);
+    syncFoldAll();
     clearTimeout(barsBtn._t);
     barsBtn._t = setTimeout(() => store.setSetting('histDayBars', on), 450);
   });
@@ -190,7 +191,8 @@ export function openSearch(initial = {}) {
     foldAllLbl.textContent = t(allFolded ? 'unfold_all' : 'fold_all');
     foldAllBtn.classList.toggle('is-folded', allFolded);
     foldAllBtn.hidden = dayList.length < 2;
-    barsBtn.hidden = !dayList.some((d) => folded.has(d.iso));
+    // Видна, когда что-то свёрнуто или шкалы уже включены (чтобы их можно было выключить).
+    barsBtn.hidden = !(dayList.some((d) => folded.has(d.iso)) || results.classList.contains('day-bars'));
   };
   foldAllBtn.addEventListener('click', () => {
     const fold = !dayList.every((d) => folded.has(d.iso));
@@ -290,7 +292,7 @@ export function openSearch(initial = {}) {
     for (const trx of list) {
       if (trx.date !== last) {
         const header = dayHeader(trx.date, totals.get(trx.date), base, { foldable: true });
-        // Шкала дня (режим шкал, свёрнутый день): подложка под строкой дня —
+        // Шкала дня (режим шкал, любой день): подложка под строкой дня —
         // дата и сумма остаются на своих местах, вместо линий видна полоса.
         const tot = totals.get(trx.date);
         const amt = Math.abs(tot ? tot.net : 0);
