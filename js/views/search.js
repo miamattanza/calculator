@@ -73,7 +73,9 @@ export function openSearch(initial = {}) {
   bind(amtMin, 'amountMin');
   bind(amtMax, 'amountMax');
 
-  const resetBtn = el('button.btn-danger', {
+  // Сброс — маленькая красная ссылка справа от «Дата и сумма»; видна, только
+  // когда задан хоть один фильтр.
+  const resetBtn = el('button.filter-reset', {
     type: 'button', text: t('reset_filters'),
     onClick: () => {
       Object.keys(f).forEach((k) => { f[k] = ''; });
@@ -85,55 +87,52 @@ export function openSearch(initial = {}) {
     },
   });
 
-  // Категория + валюта — в одну строку. Дата и Сумма — каждая отдельным блоком
-  // («кубиком») с заголовком, внутри одна строка: «от» слева, «до» справа.
+  // Компактная панель: сверху категория (+ валюта), ниже — ссылка «▸ Дата и
+  // сумма», которая отдельно раскрывает поля дат и сумм (каждое — одна строка:
+  // значок, «от» — «до»). Так открытые фильтры занимают немного места.
   const catCurRow = currencySelect
     ? rowCols(field(t('category'), catSelect).row, field(t('currency'), currencySelect).row)
     : field(t('category'), catSelect).row;
-  const rangeGroup = (title, iconSvg, fromNode, toNode) => el('.filter-group', {}, [
-    el('.filter-group-title', {}, [el('span.filter-group-icon', { 'aria-hidden': 'true', html: iconSvg }), el('span', { text: title })]),
-    el('.filter-range', {}, [
-      el('label.range-side', {}, [el('span.range-lbl', { text: t('from') }), fromNode]),
-      el('label.range-side', {}, [el('span.range-lbl', { text: t('to') }), toNode]),
-    ]),
+  const rangeLine = (title, iconSvg, fromNode, toNode) => el('.filter-line', { title }, [
+    el('span.filter-group-icon', { 'aria-hidden': 'true', html: iconSvg }),
+    el('span.filter-line-lbl', { text: title }),
+    fromNode, el('span.range-dash', { 'aria-hidden': 'true', text: '—' }), toNode,
   ]);
-  const dateCol = rangeGroup(t('date'),
+  const dateLine = rangeLine(t('date'),
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
     dateFrom, dateTo);
-  const amtCol = rangeGroup(t('amount'),
+  const amtLine = rangeLine(t('amount'),
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="3"/><circle cx="12" cy="12" r="2.6"/></svg>',
     amtMin, amtMax);
+  const extra = el('.filter-extra', {}, [dateLine, amtLine]);
+  const moreBtn = el('button.filter-more', { type: 'button', 'aria-expanded': 'false' }, [
+    el('span.filter-more-chev', { 'aria-hidden': 'true', html: FOLD_CHEVRON }),
+    el('span', { text: t('more_filters') }),
+  ]);
+  const setExtra = (open) => {
+    extra.classList.toggle('open', open);
+    moreBtn.classList.toggle('open', open);
+    moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  moreBtn.addEventListener('click', () => setExtra(!extra.classList.contains('open')));
+  // Открыли с периодом (из аналитики) — поля дат сразу видны.
+  setExtra(!!(f.dateFrom || f.dateTo));
 
-  // «Не учитывать избранное» — операции со звёздочкой (двойной тап по строке)
-  // не попадают в результаты и в сумму «Найдено».
-  // Переключатель продублирован над списком (рядом со «Свернуть все»): оба
-  // показывают одно и то же состояние f.noFav.
+  // «Не учитывать избранное» — над списком, рядом со «Свернуть» (в панели
+  // фильтров его больше нет). Избранные остаются в списке полупрозрачными.
   // Состояние общее с главным экраном (звёздочка у итога месяца): настройка histNoFav.
   f.noFav = !!store.getState().settings.histNoFav;
   const saveNoFav = () => { if (!!store.getState().settings.histNoFav !== f.noFav) store.setSetting('histNoFav', f.noFav); };
   const setNoFav = (v) => { f.noFav = !!v; syncFavInputs(); run(); saveNoFav(); };
-  const favToggle = toggle(f.noFav, setNoFav);
   const favToggle2 = toggle(f.noFav, setNoFav);
   favToggle2.classList.add('sm');
-  const syncFavInputs = () => { for (const tg of [favToggle, favToggle2]) tg.querySelector('input').checked = !!f.noFav; };
-  const favRow = el('.filter-group.filter-fav', {}, [
-    el('.filter-group-title', {}, [
-      el('span.filter-group-icon.fav', { 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24"><defs><linearGradient id="favStarF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarF)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>' }),
-      el('span.filter-fav-text', {}, [
-        el('span', { text: t('fav_exclude') }),
-        el('span.filter-fav-hint', { text: t('fav_hint') }),
-      ]),
-      favToggle,
-    ]),
-  ]);
+  const syncFavInputs = () => { favToggle2.querySelector('input').checked = !!f.noFav; };
 
   // Панель фильтров — скрыта по умолчанию, раскрывается кнопкой «Фильтр».
   const filterPanel = el('.filter-panel', {}, [
     catCurRow,
-    dateCol,
-    amtCol,
-    favRow,
-    resetBtn,
+    el('.filter-more-row', {}, [moreBtn, resetBtn]),
+    extra,
   ]);
   let filtersOpen = false;
   filterBtn.addEventListener('click', () => {
@@ -178,8 +177,9 @@ export function openSearch(initial = {}) {
   });
   const favMini = el('label.fold-fav', {}, [
     el('span.fold-fav-icon', { 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24"><defs><linearGradient id="favStarH" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarH)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>' }),
-    el('span.fold-fav-text', { text: t('fav_exclude') }),
+    el('span.fold-fav-text', { text: t('fav_short') }),
   ]);
+  favMini.title = t('fav_exclude');
   const foldBar = el('.fold-bar', {}, [
     el('.fold-fav-wrap', {}, [favMini, favToggle2]),
     el('.fold-actions', {}, [barsBtn, foldAllBtn]),
@@ -237,10 +237,11 @@ export function openSearch(initial = {}) {
 
   applyBars(!!store.getState().settings.histDayBars, false);
 
-  // Шапка управления (поиск, фильтры, итог, переключатели) закреплена сверху:
-  // листается только список дней под ней.
-  const head = el('.search-head', {}, [searchRow, filterPanel, summary, foldBar]);
-  const body = el('.form.search-form', {}, [head, results]);
+  // Закреплены сверху только строка поиска и строка «Свернуть» (она прилипает
+  // под поиском). Фильтры и «Найдено…» уезжают вверх вместе со списком —
+  // под историю остаётся почти весь экран.
+  const head = el('.search-head', {}, [searchRow]);
+  const body = el('.form.search-form', {}, [head, filterPanel, summary, foldBar, results]);
 
   function run() {
     // «Не учитывать избранное» не прячет операции: они остаются в списке
@@ -276,6 +277,8 @@ export function openSearch(initial = {}) {
     // Отметка на кнопке, если задан хотя бы один дополнительный фильтр.
     const adv = !!(f.categoryId || f.dateFrom || f.dateTo || f.amountMin || f.amountMax || f.noFav);
     filterBtn.classList.toggle('has-filters', adv);
+    resetBtn.hidden = !adv;
+    moreBtn.classList.toggle('has-values', !!(f.dateFrom || f.dateTo || f.amountMin || f.amountMax));
     clear(results);
     dayList = [];
     if (!list.length) {
@@ -364,9 +367,21 @@ export function openSearch(initial = {}) {
     });
   });
   const modal = sheet(initial.title || t('search'), body, { full: true, onClose: unsub });
-  // Тень под шапкой, когда список прокручен под неё.
+  // Строка «Свернуть» прилипает сразу под поиском: её отступ = высота шапки
+  // (−8px, как у самой шапки; липкость считается от внутреннего отступа листа).
+  // Тень — у нижней из закреплённых строк, когда список уехал под неё.
   const scroller = body.closest('.sheet-body');
-  if (scroller) scroller.addEventListener('scroll', () => head.classList.toggle('stuck', scroller.scrollTop > 4), { passive: true });
+  const fitHead = () => body.style.setProperty('--sh', head.offsetHeight + 'px');
+  fitHead();
+  if (window.ResizeObserver) new ResizeObserver(fitHead).observe(head);
+  const onScroll = () => {
+    if (!scroller) return;
+    const foldStuck = foldBar.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+      <= (parseFloat(getComputedStyle(foldBar).top) || 0) + (parseFloat(getComputedStyle(scroller).paddingTop) || 0) + 1;
+    head.classList.toggle('stuck', scroller.scrollTop > 4 && !foldStuck);
+    foldBar.classList.toggle('stuck', foldStuck && scroller.scrollTop > 4);
+  };
+  if (scroller) scroller.addEventListener('scroll', onScroll, { passive: true });
   // Открыли уже с фильтром (из аналитики) — клавиатуру не поднимаем, сразу список.
   if (!initial.categoryId) setTimeout(() => queryInput.focus(), 300);
 }

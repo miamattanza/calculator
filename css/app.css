@@ -1047,11 +1047,35 @@ body.reordering .key-del .pencil-body { transform: translateX(3px); transition-d
 }
 .filter-panel { display: none; flex-direction: column; gap: 16px; margin-top: 14px; }
 .filter-panel.open { display: flex; }
-/* История: шапка управления закреплена; длинная панель фильтров листается внутри. */
-.search-head { position: sticky; top: -8px; z-index: 5; display: flex; flex-direction: column; gap: 16px;
+/* История: закреплены только поиск (сверху) и строка «Свернуть» (прилипает под ним,
+   --sh — высота шапки поиска). Фильтры и «Найдено…» листаются вместе со списком. */
+.search-head { position: sticky; top: -8px; z-index: 5; display: flex; flex-direction: column;
   margin: -8px -20px 0; padding: 8px 20px 12px; background: var(--bg-elev); transition: box-shadow .2s; }
-.search-head.stuck { box-shadow: 0 8px 12px -10px rgba(0,0,0,.35); }
-.search-head .filter-panel.open { max-height: 48dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.search-head.stuck, .fold-bar.stuck { box-shadow: 0 8px 12px -10px rgba(0,0,0,.35); }
+.search-form > .filter-panel { margin-top: 0; }
+.search-form > .filter-panel.open { margin-bottom: 8px; }
+.search-form > .search-summary { margin-top: 0; }
+/* Компактная панель: категория, затем «▸ Дата и сумма» + «Сбросить фильтры». */
+.filter-panel { gap: 10px; }
+.filter-more-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
+.filter-more { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 15px; font-weight: 600;
+  color: var(--accent); position: relative; -webkit-tap-highlight-color: transparent; }
+.filter-more-chev { display: flex; width: 12px; height: 12px; transform: rotate(-90deg); transition: transform .2s; }
+.filter-more-chev svg { width: 100%; height: 100%; }
+.filter-more.open .filter-more-chev { transform: none; }
+.filter-more.has-values:not(.open)::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--red); margin-left: 2px; }
+.filter-reset { font-size: 14px; font-weight: 500; color: var(--red); padding: 4px 0; }
+.filter-reset[hidden] { display: none; }
+.filter-extra { display: none; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 14px;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--sep), 0 1px 3px rgba(0,0,0,.06); }
+.filter-extra.open { display: flex; }
+.filter-line { display: flex; align-items: center; gap: 6px; }
+.filter-line-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.filter-line .filter-group-icon { flex: none; margin-right: 2px; }
+.range-dash { flex: none; color: var(--text-3); font-size: 13px; }
+.filter-line .select { flex: 1; min-width: 0; min-height: 38px; padding: 7px 8px; font-size: 15px;
+  background: var(--fill); box-shadow: inset 0 0 0 1px var(--sep-strong); }
+.filter-line input[type="date"].select { padding: 7px 6px; }
 .search-form { gap: 4px; }
 .row-2 { display: flex; gap: 12px; }
 .row-2 > .field { flex: 1; min-width: 0; }
@@ -1404,12 +1428,15 @@ body.modal-open { overflow: hidden; }
 .trx-day.folded .trx-day-fold { transform: rotate(-90deg); }
 .trx-day.foldable:active .trx-day-label, .trx-day.foldable:active .trx-day-fold { opacity: .6; }
 .trx-group.folded { display: none; }
-.fold-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin: 2px 0 -6px; min-height: 32px; }
+.fold-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-height: 32px;
+  position: sticky; top: calc(var(--sh, 68px) - 8px); z-index: 4; margin: 10px -20px -4px; padding: 4px 20px 6px;
+  background: var(--bg-elev); transition: box-shadow .2s; }
 .fold-fav-wrap { display: flex; align-items: center; gap: 6px; flex: none; }
 .fold-fav { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .fold-fav-icon { flex: none; width: 17px; height: 17px; display: flex; }
 .fold-fav-icon svg { width: 100%; height: 100%; }
-.fold-fav-text { flex: none; max-width: 90px; font-size: 13px; font-weight: 600; color: var(--text-2); line-height: 1.2; }
+.fold-fav-text { flex: none; max-width: 120px; font-size: 13px; font-weight: 600; color: var(--text-2); line-height: 1.2; }
+@media (max-width: 359px) { .fold-fav-text { max-width: 80px; } }
 .fold-actions { display: flex; align-items: center; gap: 5px; flex: none; margin-left: auto; }
 .fold-actions [hidden] { display: none; }
 /* Кнопка шкал держит своё место и когда скрыта — строка не прыгает при «Свернуть». */
