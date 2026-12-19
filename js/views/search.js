@@ -191,8 +191,9 @@ export function openSearch(initial = {}) {
     foldAllLbl.textContent = t(allFolded ? 'unfold_all' : 'fold_all');
     foldAllBtn.classList.toggle('is-folded', allFolded);
     foldAllBtn.hidden = dayList.length < 2;
-    // Видна, когда что-то свёрнуто или шкалы уже включены (чтобы их можно было выключить).
-    barsBtn.hidden = !(dayList.some((d) => folded.has(d.iso)) || results.classList.contains('day-bars'));
+    // Кнопка шкал видна всегда (и при развёрнутых днях), если дней хотя бы два —
+    // при одном дне сравнивать не с чем.
+    barsBtn.hidden = dayList.length < 2;
   };
   foldAllBtn.addEventListener('click', () => {
     const fold = !dayList.every((d) => folded.has(d.iso));
