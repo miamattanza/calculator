@@ -66,20 +66,18 @@ export function renderSettings(root, rerenderApp) {
     rerenderApp();
   });
 
-  // Тема — только светлая/тёмная.
-  const curTheme = s.theme === 'dark' ? 'dark' : 'light';
-  const themeSelect = el('select.row-control', {}, [
-    ['light', t('theme_light')], ['dark', t('theme_dark')],
-  ].map(([v, l]) => el('option', { value: v, selected: v === curTheme }, l)));
-  themeSelect.addEventListener('change', async () => {
-    await store.setSetting('theme', themeSelect.value);
-    applyTheme(themeSelect.value);
-    rerenderApp();
+  // Тема — ползунок: влево (луна) — тёмная, вправо (солнце) — светлая.
+  const themeSlider = themeSwitch(s.theme === 'dark' ? 'dark' : 'light', (v) => {
+    applyTheme(v, { animate: true });
+    // Сохранение вызывает перерисовку экрана — поэтому сохраняем, когда
+    // бегунок доехал и экран «перетёк» в новую тему, иначе анимация оборвётся.
+    clearTimeout(themeSaveTimer);
+    themeSaveTimer = setTimeout(() => store.setSetting('theme', v), THEME_FADE_MS + 60);
   });
 
   const themeGroup = el('.settings-group', {}, [
     settingRow(t('language'), langSelect),
-    settingRow(t('theme'), themeSelect),
+    settingRow(t('theme'), themeSlider),
   ]);
   root.appendChild(themeGroup);
 
@@ -931,9 +929,99 @@ export function openConverter() {
 
 // ---- Тема ----
 
+const MOON_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z"/></svg>';
+const SUN_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.55 1.55M17.15 17.15l1.55 1.55M5.3 18.7l1.55-1.55M17.15 6.85l1.55-1.55"/></svg>';
+
+// Ползунок темы: луна слева (тёмная), солнце справа (светлая). Тап — переключает,
+// бегунок можно и перетащить пальцем — решает сторона, где его отпустили.
+function themeSwitch(value, onChange) {
+  const svg = (html) => { const s = el('span'); s.innerHTML = html; return s.firstChild; };
+  const knob = el('span.theme-knob', {}, [
+    el('span.tk-ico.tk-moon', {}, [svg(MOON_SVG)]),
+    el('span.tk-ico.tk-sun', {}, [svg(SUN_SVG)]),
+  ]);
+  const btn = el('button.theme-switch', { type: 'button', role: 'switch' }, [
+    el('span.ts-ico.ts-moon', {}, [svg(MOON_SVG)]),
+    el('span.ts-ico.ts-sun', {}, [svg(SUN_SVG)]),
+    knob,
+  ]);
+  let cur = value;
+  const paint = () => {
+    btn.classList.toggle('dark', cur === 'dark');
+    btn.setAttribute('aria-checked', String(cur === 'light'));
+    btn.setAttribute('aria-label', `${t('theme')}: ${t(cur === 'dark' ? 'theme_dark' : 'theme_light')}`);
+  };
+  const set = (v) => {
+    if (v === cur) return;
+    cur = v; paint();
+    if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) { /* нет вибро */ } }
+    onChange(v);
+  };
+  paint();
+
+  // Перетаскивание бегунка.
+  let drag = null;
+  btn.addEventListener('pointerdown', (e) => {
+    const r = btn.getBoundingClientRect(), k = knob.getBoundingClientRect();
+    drag = { x0: e.clientX, min: 0, max: r.width - k.width - 6, base: cur === 'dark' ? 0 : r.width - k.width - 6, moved: false };
+    try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ок */ }
+  });
+  btn.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x0;
+    if (!drag.moved && Math.abs(dx) < 4) return;
+    drag.moved = true;
+    btn.classList.add('dragging');
+    const x = Math.max(drag.min, Math.min(drag.max, drag.base + dx));
+    knob.style.transform = `translateX(${x}px)`;
+    drag.x = x;
+  });
+  const end = (e, cancel) => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    btn.classList.remove('dragging');
+    knob.style.transform = '';
+    if (cancel) return;
+    if (d.moved) set(d.x < d.max / 2 ? 'dark' : 'light');
+    else set(cur === 'dark' ? 'light' : 'dark');
+  };
+  btn.addEventListener('pointerup', (e) => end(e, false));
+  btn.addEventListener('pointercancel', (e) => end(e, true));
+  // Клавиатура (Enter/пробел дают click без pointer-событий).
+  btn.addEventListener('click', (e) => { if (e.detail === 0) set(cur === 'dark' ? 'light' : 'dark'); });
+  btn.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') set('dark');
+    if (e.key === 'ArrowRight') set('light');
+  });
+  return btn;
+}
+
 // Только светлая/тёмная. Любое иное значение (наследие: system/manual) трактуем
 // как светлую — при инициализации store оно уже приводится к конкретной теме.
-export function applyTheme(theme) {
+// animate — плавное затухание/просветление всего экрана (при переключении в
+// Настройках). Где есть View Transitions (iOS 18+) — кроссфейд снимков экрана:
+// меняется всё сразу, включая картинки и градиенты. Иначе — временный класс,
+// включающий переходы цветов у всех элементов.
+const THEME_FADE_MS = 500;
+let themeFadeTimer = 0, themeSaveTimer = 0;
+export function applyTheme(theme, { animate = false } = {}) {
   const root = document.documentElement;
-  root.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
+  const v = theme === 'dark' ? 'dark' : 'light';
+  if (root.getAttribute('data-theme') === v) return;
+  const set = () => root.setAttribute('data-theme', v);
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!animate || reduce || !root.hasAttribute('data-theme')) { set(); return; }
+  root.style.setProperty('--theme-fade', THEME_FADE_MS + 'ms');
+  if (document.startViewTransition) {
+    root.classList.add('theme-vt');
+    try {
+      const tr = document.startViewTransition(set);
+      tr.finished.finally(() => root.classList.remove('theme-vt'));
+      return;
+    } catch (e) { root.classList.remove('theme-vt'); }
+  }
+  root.classList.add('theme-fading');
+  set();
+  clearTimeout(themeFadeTimer);
+  themeFadeTimer = setTimeout(() => root.classList.remove('theme-fading'), THEME_FADE_MS + 40);
 }
