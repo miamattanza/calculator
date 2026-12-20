@@ -1,6 +1,6 @@
 // models.js — фабрики сущностей и данные по умолчанию.
 
-export const APP_VERSION = '2.52';
+export const APP_VERSION = '2.53';
 
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -131,7 +131,7 @@ export const DEFAULT_SETTINGS = {
   splitHistory: true,   // раздельная история по типу в окнах Расходы/Доходы
   fitHistory: true,     // подгонять число строк истории под размер экрана (v1.4)
   maxRows: 10,          // лимит строк истории, когда fitHistory выключен
-  sumPlusLeft: false,   // кнопка «+» (сложение сумм) слева (над «1») вместо справа (над «3»)
+  sumPlusLeft: false,   // режим для левши: «+», колёсико валюты и переключатель валют истории — слева
   forecastUnlockedShown: false, // сообщение «прогноз и планирование доступны» уже показано
   budgetNoFav: false, // лимиты: не учитывать операции со звёздочкой
   histDayBars: false, // история: шкалы сумм по дням

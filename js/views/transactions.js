@@ -363,16 +363,30 @@ function buildCurrencyDrum(list, selected, onChange) {
     onChange(list[idx]);
   };
   let y0 = null, dy = 0, moved = false;
-  const start = (y) => { if (single) return; y0 = y; dy = 0; moved = false; animUntil = 0; };
+  // Долгое нажатие — вернуть барабан к текущей валюте (она в списке первая):
+  // лента прокручивается назад к ней. Уже на текущей — короткий «кивок».
+  let holdT = 0, held = false;
+  const start = (y) => {
+    if (single) return; y0 = y; dy = 0; moved = false; held = false; animUntil = 0;
+    clearTimeout(holdT);
+    holdT = setTimeout(() => {
+      if (y0 == null || moved) return;
+      held = true;
+      if (idx !== 0) set(0, 1);
+      else { layout(true, 0, 1); if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} } }
+    }, 450);
+  };
   const mv = (y, e) => {
     if (y0 == null) return;
     dy = y - y0;
-    if (Math.abs(dy) > 4) moved = true;
+    if (Math.abs(dy) > 4) { moved = true; clearTimeout(holdT); }
     if (moved) { if (e && e.cancelable) e.preventDefault(); layout(false, Math.max(-H(), Math.min(H(), dy * 0.7))); }
   };
   const end = () => {
     if (y0 == null) return;
     y0 = null;
+    clearTimeout(holdT);
+    if (held) { held = false; return; }   // долгое нажатие уже сработало
     if (!moved) { set(idx + 1, -1); return; }
     if (dy < -H() * 0.22) set(idx + 1, -1);
     else if (dy > H() * 0.22) set(idx - 1, 1);
@@ -1648,7 +1662,9 @@ export function renderHome(root) {
   applyOpMode();
   // Строка суммы (v2.46): белая карточка [сумма | колёсико валюты] и рядом
   // кнопка «+» той же высоты. При «+ слева» плюс стоит слева от карточки.
-  const card = el('.entry-card', {}, [amountEl, el('span.entry-card-div', { 'aria-hidden': 'true' }), drum.el]);
+  // Режим для левши: колёсико валюты — слева в карточке, рядом с «+».
+  const cardDiv = el('span.entry-card-div', { 'aria-hidden': 'true' });
+  const card = el('.entry-card', {}, plusLeft ? [drum.el, cardDiv, amountEl] : [amountEl, cardDiv, drum.el]);
   const amountRow = el('.entry-amount-row' + (plusLeft ? '.plus-left' : ''), {},
     plusLeft ? [plusBtn, card] : [card, plusBtn]);
   pager.append(el('.entry-block' + (plusLeft ? '.plus-left' : ''), {}, [tapeEl, amountRow, keypad]), catPager);
@@ -1671,7 +1687,10 @@ export function renderHome(root) {
   let monthTx = noFav ? monthAll.filter((x) => !x.fav) : monthAll;
   const curCur = store.currentCurrency();
   const hasSwitch = curCur !== base;
-  const useCur = hasSwitch && settings.histTotalCur === 'current';
+  // Выбор «основная ⇄ текущая» у окон «Расходы» и «Доходы» независимый:
+  // у каждого своя настройка (переключение в одном не меняет другое).
+  const curKey = homeMode === 'income' ? 'histTotalCurIncome' : 'histTotalCur';
+  const useCur = hasSwitch && settings[curKey] === 'current';
   // Сумма в валюте c: покупки в этой же валюте — как есть (точно), остальные —
   // через основную по курсу дня покупки и сегодняшнему курсу c.
   const monthTotalIn = (c) => {
@@ -1681,7 +1700,9 @@ export function renderHome(root) {
   };
   const monthLbl = formatDate(mFrom, { month: 'long' });
   const curLabel = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
-  const totalBox = el('.hist-total-box', { class: (hasSwitch ? 'has-switch' : '') + (useCur ? ' on' : '') });
+  // Режим для левши: переключатель валют — у левого края окошка, сумма справа.
+  const lefty = !!settings.sumPlusLeft;
+  const totalBox = el('.hist-total-box', { class: (hasSwitch ? 'has-switch' : '') + (useCur ? ' on' : '') + (lefty ? ' lefty' : '') });
   // Сумма — две надписи в одной ячейке сетки (основная и текущая валюта), видна
   // одна: ширина блока = ширине более длинной, и при переключении он не
   // «раздувается». От миллиона — тысячи с «К» (8 452К ₹).
@@ -1731,7 +1752,7 @@ export function renderHome(root) {
         totalBox.classList.toggle('on', on);
         sw.setAttribute('aria-checked', on ? 'true' : 'false');
         clearTimeout(totalBox._t);
-        totalBox._t = setTimeout(() => store.setSetting('histTotalCur', on ? 'current' : 'base'), 260);
+        totalBox._t = setTimeout(() => store.setSetting(curKey, on ? 'current' : 'base'), 260);
       },
     }, [
       // Вертикальный переключатель: основная валюта сверху, текущая снизу,

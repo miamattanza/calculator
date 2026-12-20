@@ -322,7 +322,7 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
   position: relative; display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
   width: 46px; height: 46px; border-radius: 13px; box-sizing: border-box;
   background: var(--fill); font-size: 23px; font-weight: 700; letter-spacing: 0; line-height: 1.2;
-  cursor: pointer; -webkit-user-select: none; user-select: none; touch-action: none;
+  cursor: pointer; -webkit-user-select: none; user-select: none; touch-action: none; -webkit-touch-callout: none;
   /* фон без перехода: затенение окна барабана перекрашивается мгновенно, и
      иначе на смене валюты мелькает «прямоугольник» */
   transition: box-shadow .25s ease;
@@ -363,7 +363,10 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
   opacity: 0; transition: opacity .15s;
 }
 .entry-tape.show { opacity: 1; }
-.entry-block.plus-left .entry-tape { padding-right: 84px; padding-left: 70px; }
+.entry-block.plus-left .entry-tape { padding-right: 16px; padding-left: 136px; }
+/* Режим для левши: [+][колёсико | сумма] — колёсико у левого края карточки. */
+.entry-block.plus-left .entry-card { padding: 0 14px 0 4px; }
+.entry-block.plus-left .entry-card-div { margin: 15px 10px 15px 2px; }
 /* Строка суммы (v2.46): белая карточка [сумма | колёсико валюты] + кнопка «+»
    той же высоты рядом; при «+ слева» — [+][карточка]. */
 .entry-amount-row { display: flex; align-items: stretch; gap: 10px; margin-bottom: 12px; }
@@ -478,6 +481,10 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
    переключатель справа — палец правой руки не закрывает сумму. */
 .hist-total-box.has-switch { gap: 10px; padding: 4px 10px 4px 13px; }
 .hist-total-box.has-switch .hist-total-sum { order: -1; justify-items: start; }
+/* Режим для левши — зеркально: переключатель у левого края, сумма справа. */
+.hist-total-box.has-switch.lefty { padding: 4px 13px 4px 10px; }
+.hist-total-box.has-switch.lefty .hist-total-sum { order: 1; justify-items: end; }
+.hist-total-box.lefty .hist-cur-switch { flex-direction: row-reverse; }
 .mini-hist-left { flex: 1 1 auto; overflow: hidden; }
 .mini-hist-head .mini-hist-title, .mini-hist-head .mini-hist-month { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hist-head-right { align-items: center; }

@@ -129,6 +129,12 @@ export async function init() {
     await setSetting('paletteV2', true);
   }
 
+  // v2.53 (один раз): у «Доходов» свой выбор валюты итога месяца — на старте
+  // такой же, как был общий; дальше окна переключаются независимо.
+  if (state.settings.histTotalCurIncome === undefined) {
+    await setSetting('histTotalCurIncome', state.settings.histTotalCur === 'current' ? 'current' : 'base');
+  }
+
   // v2.45 (один раз): зелёный «Продуктов» и золотой «Развлечений» стали
   // темнее — в один уровень с остальными цветами палитры.
   if (!state.settings.paletteV3) {
