@@ -538,6 +538,13 @@ function attachPagerSwipe(pager, root) {
     if (commit) finishSlide(toIncome ? -(W + gap) : 0, true, targetMode);
     else finishSlide(base, false, null);
   };
+  // Переключение окна из меню заголовка «Расходы ⌄» — та же анимация, что у свайпа.
+  root._switchMode = (target) => {
+    if (sliding || slide || target === homeMode) return;
+    if (!buildSlide(target)) return;
+    void slide.offsetWidth;
+    finishSlide(toIncome ? -(W + gap) : 0, true, target);
+  };
   pager.addEventListener('touchstart', (e) => { skip = inCat(e.target); const p = e.changedTouches[0]; start(p.clientX, p.clientY); }, { passive: true });
   pager.addEventListener('touchmove', (e) => { const p = e.changedTouches[0]; move(p.clientX, p.clientY, e); }, { passive: false });
   pager.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; end(p.clientX, p.clientY); }, { passive: true });
@@ -907,15 +914,14 @@ export function renderHome(root) {
   if (ringHost) {
     clear(ringHost);
     const bs = store.budgetOverallStatus();
-    // Кружок на главном экране всегда: без лимита — серый с «+» и подписью
-    // «Лимит» (тап → «Бюджеты», где лимит задаётся); с лимитом — цветной.
+    // Кружок на главном экране всегда: без лимита — серый с «+» (тап →
+    // «Бюджеты», где лимит задаётся); с лимитом — цветной с процентом.
     // При отключённом уведомлении он «заморожен» (см. budgetRingSvg).
     ringHost.style.display = '';
     ringHost.classList.toggle('no-limit', !bs.has);
     ringHost.setAttribute('aria-label', bs.has ? t('tab_budgets') : t('set_limit'));
     ringHost.title = bs.has ? t('tab_budgets') : t('set_limit');
     ringHost.appendChild(bs.has ? budgetRingSvg(bs.ratio, bs.muted) : budgetRingEmptySvg());
-    if (!bs.has) ringHost.appendChild(el('span.budget-ring-cap', { text: t('limit_short') }));
     ringHost.onclick = () => document.dispatchEvent(new CustomEvent('go-section', { detail: 'budgets' }));
   }
   } // /suppressHeader
@@ -1578,11 +1584,11 @@ export function renderHome(root) {
     applyOpMode(); renderAmount();
   });
   applyOpMode();
-  // Строка суммы: [сумма][валюта][+] — две одинаковые плитки над «3», правый
-  // край — по правому краю клавиши «3». При «+ слева» плюс встаёт над «1».
-  const cluster = el('.entry-cluster', {}, plusLeft ? [drum.el] : [drum.el, plusBtn]);
+  // Строка суммы (v2.46): белая карточка [сумма | колёсико валюты] и рядом
+  // кнопка «+» той же высоты. При «+ слева» плюс стоит слева от карточки.
+  const card = el('.entry-card', {}, [amountEl, el('span.entry-card-div', { 'aria-hidden': 'true' }), drum.el]);
   const amountRow = el('.entry-amount-row' + (plusLeft ? '.plus-left' : ''), {},
-    plusLeft ? [plusBtn, amountEl, cluster] : [amountEl, cluster]);
+    plusLeft ? [plusBtn, card] : [card, plusBtn]);
   pager.append(el('.entry-block' + (plusLeft ? '.plus-left' : ''), {}, [tapeEl, amountRow, keypad]), catPager);
   requestAnimationFrame(() => { if (amountEl.isConnected) { fitAmount(0); drum.layout(false); } });
 

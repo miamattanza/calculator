@@ -116,6 +116,35 @@ function openMenu() {
   }
 }
 
+// Маленькое меню под заголовком «Расходы ⌄»: два окна, текущее отмечено.
+// Выбор другого — та же анимация перелистывания, что и у свайпа.
+function openModeMenu() {
+  const cur = modeLabel.classList.contains('income') ? 'income' : 'expense';
+  const backdrop = el('.menu-backdrop.mode-menu-backdrop', { role: 'dialog', 'aria-modal': 'true' });
+  const r = modeLabel.getBoundingClientRect();
+  const panel = el('.menu-panel.mode-menu', { style: { top: Math.round(r.bottom + 6) + 'px', left: Math.max(8, Math.round(r.left - 6)) + 'px' } });
+  for (const m of ['expense', 'income']) {
+    panel.appendChild(el('button.menu-item', {
+      type: 'button', class: m === cur ? 'active' : '',
+      onClick: () => { close(); if (m !== cur && content._switchMode) setTimeout(() => content._switchMode(m), 60); },
+    }, [
+      el('span.mode-dot.' + m, { 'aria-hidden': 'true' }),
+      el('.menu-item-label', { text: t(m) }),
+      m === cur ? el('.menu-item-check', { text: '✓' }) : null,
+    ]));
+  }
+  backdrop.appendChild(panel);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+  document.body.appendChild(backdrop);
+  modeLabel.classList.add('open');
+  requestAnimationFrame(() => backdrop.classList.add('open'));
+  function close() {
+    backdrop.classList.remove('open');
+    modeLabel.classList.remove('open');
+    setTimeout(() => backdrop.remove(), 220);
+  }
+}
+
 // Направление письма (для арабского — справа налево) и язык документа.
 function applyDir() {
   document.documentElement.lang = store.getState().settings.language || 'ru';
@@ -212,6 +241,11 @@ async function main() {
   applyBackground();
 
   menuBtn.addEventListener('click', openMenu);
+  // «Расходы ⌄» в шапке главного экрана: тап открывает выбор окна.
+  if (modeLabel) {
+    modeLabel.setAttribute('role', 'button');
+    modeLabel.addEventListener('click', () => { if (activeSection === 'home' && modeLabel.textContent) openModeMenu(); });
+  }
   if (backBtn) backBtn.addEventListener('click', () => goSection('home'));
   if (settingsBtn) settingsBtn.addEventListener('click', () => { activeSection = 'settings'; renderSection(); });
   document.addEventListener('go-section', (e) => goSection(e.detail));
