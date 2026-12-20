@@ -3,16 +3,73 @@
 
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { el, clear, sheet, field, segmented, toast, confirmDialog, actionToast, choiceDialog, catIcon, fromTouch, attachLongPress, inputCaretFromX } from '../dom.js';
+import { el, clear, sheet, field, segmented, toast, confirmDialog, actionToast, choiceDialog, catIcon, fromTouch, attachLongPress, inputCaretFromX, toggle } from '../dom.js';
 import { money, compactMoney, signedMoney, formatDate, dateISO, addDays, daysBetween, CURRENCIES, roundRate, locale } from '../format.js';
 import { openSearch } from './search.js';
 import { openCategoryEditor, openConverter, openRateDialog } from './settings.js';
 import { ensureRate, wheelCurrencies } from '../rates.js';
 import { daysWord } from './forecast.js';
 
+// ---- Регулярные платежи: значок и подписи ----
+export const REC_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>';
+export const recBadge = () => el('span.rec-badge', { html: REC_SVG, title: t('rec_badge') });
+export const recIcon = (size = 13) => el('span.rec-ic', { html: REC_SVG.replace('width="12" height="12"', `width="${size}" height="${size}"`) });
+// «Каждый месяц», «Каждую неделю», «Каждый год».
+export const recEvery = (period) => t(period === 'week' ? 'rec_every_week' : period === 'year' ? 'rec_every_year' : 'rec_every_month');
+// Правило серии: «Каждый месяц, 21-го» / «Каждую неделю, пятница» / «Каждый год, 21 дек.».
+export function seriesRule(sr, iso = sr.anchor || sr.nextDate) {
+  if (sr.period === 'week') return recEvery('week') + ', ' + new Date(iso + 'T00:00:00').toLocaleDateString(locale(), { weekday: 'long' });
+  if (sr.period === 'year') return recEvery('year') + ', ' + formatDate(iso, { day: 'numeric', month: 'short' });
+  return recEvery('month') + ', ' + t('rec_on_day', { d: Number(String(iso).slice(8, 10)) });
+}
+// Ответ на «Сделать ежемесячным?» после записи похожего на прошломесячный платежа.
+async function maybeSuggestSeries(trx) {
+  const prev = store.seriesSuggestion(trx);
+  if (!prev) return;
+  if (document.querySelector('.alert-backdrop, .sheet-backdrop, .tour-overlay, .onboard-backdrop')) return;
+  const cat = store.categoryById(trx.categoryId);
+  const name = cat ? store.categoryName(cat) : '—';
+  const next = store.stepSeriesDate(trx.date, 'month', trx.date);
+  const v = await choiceDialog(t('rec_suggest', {
+    what: name + ' — ' + money(Number(trx.amount) || 0, trx.currency),
+    date: formatDate(prev.date, { day: 'numeric', month: 'long' }),
+    next: formatDate(next, { day: 'numeric', month: 'short' }),
+  }), [
+    { label: '🔁 ' + t('rec_yes_monthly'), value: 'yes', primary: true },
+    { label: t('rec_no_now'), value: 'no' },
+    { label: t('rec_never_for', { cat: name }), value: 'never' },
+  ]);
+  await store.markSuggestAsked(trx, v === 'never');
+  if (v === 'yes') {
+    await store.makeSeriesFromTrx(trx, 'month');
+    toast(t('rec_on_toast', { date: formatDate(next, { day: 'numeric', month: 'short' }) }));
+  }
+}
+
+// Удаление операции регулярного платежа: только эта запись или вместе с
+// повтором. Возвращает 'one' | 'all' | null (отмена).
+async function askSeriesDelete(trx) {
+  const cat = store.categoryById(trx.categoryId);
+  const what = (cat ? store.categoryName(cat) : '—') + ' — ' + money(Number(trx.amount) || 0, trx.currency);
+  return choiceDialog(t('rec_del_q', { what }), [
+    { label: t('rec_del_one'), value: 'one' },
+    { label: t('rec_del_all'), value: 'all', danger: true },
+    { label: t('cancel'), value: null },
+  ]);
+}
+
 // ---- Форма операции (переиспользуемая) ----
 
-export function openTransactionForm(existing) {
+// Ближайшая дата серии после iso, не раньше сегодняшней (включив повтор у
+// старой операции, не создаём «пропущенные» платежи за прошлые месяцы).
+export function seriesNextFrom(iso, period) {
+  let n = store.stepSeriesDate(iso, period, iso), guard = 0;
+  while (n < dateISO() && guard++ < 600) n = store.stepSeriesDate(n, period, iso);
+  return n;
+}
+
+export function openTransactionForm(existing, opts = {}) {
+  let afterDate = () => {};   // перерисовка блока «Повторять» при смене даты
   const base = store.baseCurrency();
   const startCur = store.currentCurrency();
   const model = existing ? { ...existing } : {
@@ -125,7 +182,7 @@ export function openTransactionForm(existing) {
           catGrid.querySelectorAll('.cat-chip').forEach((x) => x.classList.remove('active'));
           chip.classList.add('active');
         },
-      }, [catIcon(c), el('.cat-name', { text: store.categoryName(c) })]);
+      }, [catIcon(c), el('.cat-name', { text: store.categoryName(c) }), store.categoryHasSeries(c.id) ? recBadge() : null]);
       catGrid.appendChild(chip);
     }
   }
@@ -188,6 +245,7 @@ export function openTransactionForm(existing) {
       target.classList.remove('bump'); void target.offsetWidth; target.classList.add('bump');
     }
     shownIso = iso;
+    afterDate();
   };
   // На iPhone выбор в календаре иногда приходит только событием «input»
   // (без «change») — слушаем оба, иначе выбранная дата не сохранялась.
@@ -220,6 +278,37 @@ export function openTransactionForm(existing) {
     futureHint,
   ]);
 
+  // Повтор (регулярный платёж): переключатель + Неделя / Месяц / Год. За день
+  // до следующей даты в истории появится запланированная операция.
+  const series0 = existing ? store.seriesById(existing.seriesId) : null;
+  let repOn = !!series0;
+  let repPeriod = series0 ? series0.period : 'month';
+  const repSub = el('.rec-sub');
+  const repChips = el('.rec-chips');
+  const periods = [['week', 'rec_week'], ['month', 'rec_month'], ['year', 'rec_year']];
+  const renderRep = () => {
+    repBox.classList.toggle('on', repOn);
+    clear(repChips);
+    for (const [v, key] of periods) {
+      repChips.appendChild(el('button.rec-chip' + (v === repPeriod ? '.on' : ''), {
+        type: 'button', text: t(key), onClick: () => { repPeriod = v; renderRep(); },
+      }));
+    }
+    const next = seriesNextFrom(model.date, repPeriod);
+    clear(repSub);
+    repSub.append(
+      el('div', { text: seriesRule({ period: repPeriod, anchor: model.date }) + ' · ' + t('rec_next', { date: formatDate(next, { day: 'numeric', month: 'short' }) }) }),
+      el('div', { text: t('rec_form_hint') }),
+    );
+  };
+  const repToggle = toggle(repOn, (v) => { repOn = v; renderRep(); });
+  const repBox = el('.rec-box', {}, [
+    el('.rec-top', {}, [recIcon(18), el('span.rec-title', { text: t('rec_repeat') }), repToggle]),
+    repChips, repSub,
+  ]);
+  renderRep();
+  afterDate = renderRep;
+
   // Заметка
   const noteInput = el('input.select', { type: 'text', placeholder: t('note_ph'), value: model.note });
   noteInput.addEventListener('input', () => { model.note = noteInput.value; });
@@ -235,6 +324,7 @@ export function openTransactionForm(existing) {
     // Дата — над суммой (частое редактирование). Курс здесь не показываем —
     // он берётся из конвертера автоматически.
     field(t('date'), dateControl).row,
+    repBox,
     el('.amount-wrap', {}, [amountInput, amountCur]),
     field(t('category'), catGrid).row,
     field(t('currency'), currencySelect).row,
@@ -257,7 +347,7 @@ export function openTransactionForm(existing) {
 
   syncRateVisibility();
 
-  const modal = sheet(existing ? t('edit_transaction') : t('add_transaction'), body);
+  const modal = sheet(opts.confirmPending ? t('rec_other_sum') : existing ? t('edit_transaction') : t('add_transaction'), body);
 
   saveBtn.addEventListener('click', async () => {
     const amt = parseFloat(model.amount);
@@ -266,12 +356,26 @@ export function openTransactionForm(existing) {
     // Курс: для основной валюты — 1; для другой — снимок курса (без «1:1»).
     const rate = model.currency === base ? 1 : (parseFloat(model.rate) || store.rateToBase(model.currency));
     if (!(rate > 0)) { error.textContent = t('rate_unknown'); return; }
-    await store.saveTransaction({
+    const saved = await store.saveTransaction({
       id: existing ? existing.id : undefined,
       type: model.type, amount: amt,
       currency: model.currency, rate,
       categoryId: model.categoryId, date: model.date, note: model.note,
     });
+    // Регулярный платёж: включить / обновить шаблон / отключить.
+    if (repOn && !series0) {
+      const sr = await store.makeSeriesFromTrx(saved, repPeriod);
+      toast(t('rec_on_toast', { date: formatDate(sr.nextDate, { day: 'numeric', month: 'short' }) }));
+    } else if (repOn && series0) {
+      const patch = { id: series0.id, type: model.type, categoryId: model.categoryId, amount: amt, currency: model.currency, rate, note: model.note };
+      // Сменили период или дату — расписание отсчитывается от этой операции.
+      if (series0.period !== repPeriod || existing.date !== model.date) {
+        Object.assign(patch, { period: repPeriod, anchor: model.date, nextDate: seriesNextFrom(model.date, repPeriod) });
+      }
+      await store.saveSeries(patch, { keepTrxId: saved.id });
+    } else if (!repOn && series0) {
+      await store.removeSeries(series0.id, { keepTrxId: saved.id });
+    }
     modal.close();
   });
 
@@ -773,7 +877,15 @@ function playRejectSound() {
 // opts.before — что сделать после подтверждения, но до анимации (например,
 // закрыть форму, чтобы строку было видно).
 export async function deleteTrxFlow(trx, opts = {}) {
-  const ask = store.getState().settings.confirmTrxDelete !== false;
+  const series = store.seriesById(trx.seriesId);
+  let seriesChoice = null;
+  if (series) {
+    // Регулярный платёж: вопрос «только эта запись / отключить повтор» заменяет
+    // обычное подтверждение.
+    seriesChoice = await askSeriesDelete(trx);
+    if (!seriesChoice) return false;
+  }
+  const ask = !series && store.getState().settings.confirmTrxDelete !== false;
   if (ask && !(await confirmDialog(t('confirm_delete')))) return false;
   if (opts.before) await opts.before();
   // Строка «улетает» и схлопывается — и только потом операция удаляется из
@@ -781,7 +893,8 @@ export async function deleteTrxFlow(trx, opts = {}) {
   await Promise.all(rowsOf(trx.id).map(animateRowOut));
   const copy = { ...trx };
   await store.deleteTransaction(trx.id);
-  if (!ask) {
+  if (seriesChoice === 'all') { await store.removeSeries(series.id); return true; }
+  if (!ask && !series) {
     actionToast(t('trx_deleted'), t('undo'), async () => {
       await store.restoreTransaction(copy);
       requestAnimationFrame(() => rowsOf(copy.id).forEach(animateRowIn));
@@ -1295,8 +1408,10 @@ export function renderHome(root) {
     // чужой валюте (иначе 1:1 — доллары превратились бы в рубли): пишем в основной.
     if (rate == null && await ensureRate(cur)) rate = store.rateToBase(cur);
     if (rate == null) { cur = base; rate = 1; }
-    await store.saveTransaction({ type: homeMode, amount: v, currency: cur, rate, categoryId, date: dateISO(), note: '' });
+    const saved = await store.saveTransaction({ type: homeMode, amount: v, currency: cur, rate, categoryId, date: dateISO(), note: '' });
     // saveTransaction → подписка → renderHome (табло сбрасывается, история обновляется)
+    // Похоже на ежемесячный платёж (был месяц назад) — предложим повтор.
+    setTimeout(() => maybeSuggestSeries(saved), 700);
     return true;
   };
 
@@ -1600,7 +1715,7 @@ export function renderHome(root) {
         const badge = (c.currency && c.currency !== base)
           ? el('.cat-cur', { text: (CURRENCIES[c.currency] && CURRENCIES[c.currency].symbol) || c.currency }) : null;
         const chip = el('button.cat-chip', { type: 'button', style: { '--chip': c.color } },
-          [catIcon(c), el('.cat-name', { text: store.categoryName(c) }), badge]);
+          [catIcon(c), el('.cat-name', { text: store.categoryName(c) }), badge, store.categoryHasSeries(c.id) ? recBadge() : null]);
         // Тап — записать операцию; долгое нажатие — перетащить (сменить место,
         // в корзину на «0» — удалить, на карандаш на «⌫» — редактировать).
         attachChipDrag(chip, c);
@@ -1921,6 +2036,7 @@ export function wrapSwipeRow(content, trx) {
   if (iconEl) { favHolder = el('.trx-icon-wrap'); iconEl.replaceWith(favHolder); favHolder.appendChild(iconEl); }
   if (favHolder) {
     favHolder.appendChild(el('span.trx-fav-star', { 'aria-hidden': 'true', html: FAV_STAR_SVG }));
+    if (store.seriesById(trx.seriesId)) favHolder.appendChild(recBadge());
     favHolder.classList.toggle('is-fav', !!trx.fav);
   }
   let favTimer = null;
@@ -2139,6 +2255,13 @@ export function pendingClass(trx) {
 export function pendingNode(trx) {
   if (!trx.pending) return null;
   const n = daysBetween(trx.date, dateISO());
+  const series = store.seriesById(trx.seriesId);
+  if (n < 0 && series) {
+    return el('.trx-pending', {}, [
+      el('span.rec-txt', {}, [recIcon(13), el('span', { text: recEvery(series.period) })]),
+      el('span', { text: ' · ' + relDayText(n).toLocaleLowerCase(locale()) }),
+    ]);
+  }
   if (n < 0) {
     return el('.trx-pending', {}, [
       el('span.trx-pending-ic', { 'aria-hidden': 'true', text: '🕓' }),
@@ -2158,17 +2281,29 @@ export async function askPending(trx) {
   const sum = money(Number(trx.amount) || 0, trx.currency);
   const what = (cat ? store.categoryName(cat) : '—') + ' — ' + sum + (trx.note ? ' · ' + trx.note : '');
   const day = dayLabel(trx.date).toLowerCase();
+  const series = store.seriesById(trx.seriesId);
   // Порядок — «лестница» от самого частого и мягкого к самому крайнему:
-  // записать → отложить на часы → перенести на день → удалить (красным, внизу).
-  const v = await choiceDialog(t('pending_q', { day, what }), [
+  // записать → (с другой суммой) → отложить на часы → перенести на день → удалить.
+  // У регулярного платежа — строка с правилом повтора и «Записать с другой
+  // суммой» (счёт за связь или коммуналку бывает разным).
+  const msg = t('pending_q', { day, what }) + (series ? '\n🔁 ' + seriesRule(series) : '');
+  const v = await choiceDialog(msg, [
     { label: t('activate'), value: 'activate', primary: true },
+    ...(series ? [{ label: '✎ ' + t('rec_other_sum'), value: 'edit' }] : []),
     { label: t('remind_later'), value: null },
     { label: t('postpone'), value: 'postpone' },
     { label: t('delete'), value: 'delete', danger: true },
   ]);
   if (v === 'activate') await store.activatePending(trx.id);
+  else if (v === 'edit') openTransactionForm(trx, { confirmPending: true });
   else if (v === 'postpone') await store.postponePending(trx.id);
-  else if (v === 'delete') await store.deleteTransaction(trx.id);
+  else if (v === 'delete') {
+    const c = series ? await askSeriesDelete(trx) : 'one';
+    if (c) {
+      await store.deleteTransaction(trx.id);
+      if (c === 'all') await store.removeSeries(series.id);
+    } else await snoozePending(trx.id);
+  }
   else await snoozePending(trx.id);   // «Напомнить позже» или тап мимо окна
   return v;
 }

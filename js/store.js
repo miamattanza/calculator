@@ -8,7 +8,7 @@ import { setLang, t } from './i18n.js';
 import { dateISO, monthKey, addDays, daysBetween, CURRENCIES } from './format.js';
 import {
   DEFAULT_CATEGORIES, DEFAULT_SETTINGS, DEFAULT_TILE_MAP, PALETTE_V2_MAP, PALETTE_V3_MAP, OLD_DEFAULT_COLORS, makeCategory,
-  makeTransaction, makePlanned, makeBudget, makeGoal,
+  makeTransaction, makePlanned, makeBudget, makeGoal, uid,
 } from './models.js';
 import { isBuiltinIcon } from './icons.js';
 
@@ -181,6 +181,7 @@ export async function init() {
   }
 
   setLang(state.settings.language);
+  await syncSeries({ silent: true });
   emit();
 }
 
@@ -423,6 +424,7 @@ export async function deleteCategoryWithData(id) {
   state.transactions = state.transactions.filter((t) => t.categoryId !== id);
   for (const p of state.planned.filter((p) => p.categoryId === id)) await db.remove('planned', p.id);
   state.planned = state.planned.filter((p) => p.categoryId !== id);
+  if (seriesList().some((x) => x.categoryId === id)) await writeSeries(seriesList().filter((x) => x.categoryId !== id));
   for (const b of state.budgets.filter((b) => b.categoryId === id)) await db.remove('budgets', b.id);
   state.budgets = state.budgets.filter((b) => b.categoryId !== id);
   await db.remove('categories', id);
@@ -561,6 +563,195 @@ export async function postponePending(id) {
   trx.pending = true;
   await db.put('transactions', trx);
   emit();
+}
+
+// ---- Регулярные платежи (серии) -----------------------------------------
+// Серия — «шаблон» повторяющейся операции: { id, type, categoryId, amount,
+// currency, rate, note, period: 'week'|'month'|'year', anchor, nextDate,
+// paused }. anchor — исходная дата (её число месяца сохраняется: платёж 31-го
+// в коротком месяце — в последний день). За день до nextDate создаётся обычная
+// запланированная операция с seriesId: бледная «завтра», в свой день — мигает и
+// спрашивает «Записать?». В баланс входит только после подтверждения.
+// Серии хранятся в настройках (попадают в резервную копию вместе с ними).
+export const SERIES_LEAD_DAYS = 1;
+
+export function seriesList() { return Array.isArray(state.settings.recurring) ? state.settings.recurring : []; }
+export function seriesById(id) { return id ? seriesList().find((x) => x.id === id) || null : null; }
+// Есть ли у категории действующий (не на паузе) регулярный платёж — для значка на плитке.
+export function categoryHasSeries(catId) { return seriesList().some((x) => x.categoryId === catId && !x.paused); }
+
+const daysInMonth = (y, m) => new Date(y, m + 1, 0).getDate();
+// Следующая дата серии после iso.
+export function stepSeriesDate(iso, period, anchor) {
+  if (period === 'week') return addDays(iso, 7);
+  const d = new Date(iso + 'T00:00:00');
+  const aDay = Number(String(anchor || iso).slice(8, 10)) || d.getDate();
+  if (period === 'year') {
+    const aMon = Number(String(anchor || iso).slice(5, 7)) - 1;
+    const y = d.getFullYear() + 1;
+    return dateISO(new Date(y, aMon, Math.min(aDay, daysInMonth(y, aMon))));
+  }
+  const y = d.getFullYear() + (d.getMonth() === 11 ? 1 : 0), m = (d.getMonth() + 1) % 12;
+  return dateISO(new Date(y, m, Math.min(aDay, daysInMonth(y, m))));
+}
+
+// Ближайшая дата после iso, не раньше сегодняшней.
+function nextNotPast(iso, period) {
+  let n = stepSeriesDate(iso, period, iso), guard = 0;
+  while (n < dateISO() && guard++ < 600) n = stepSeriesDate(n, period, iso);
+  return n;
+}
+
+async function writeSeries(list) {
+  state.settings.recurring = list;
+  await db.put('settings', { key: 'recurring', value: list });
+}
+
+// Запланированные (ещё не подтверждённые) операции серии.
+export function seriesPending(id) { return state.transactions.filter((x) => x.seriesId === id && x.pending); }
+
+async function dropSeriesPending(id, keepId = null) {
+  for (const x of seriesPending(id)) {
+    if (x.id === keepId) continue;
+    await db.remove('transactions', x.id);
+  }
+  state.transactions = state.transactions.filter((x) => !(x.seriesId === id && x.pending && x.id !== keepId));
+}
+
+// Создать запланированные операции серий, чей день наступает завтра или уже
+// наступил (приложение могли не открывать — пропущенные тоже появятся).
+export async function syncSeries({ silent = false } = {}) {
+  const list = seriesList();
+  if (!list.length) return false;
+  const limit = addDays(dateISO(), SERIES_LEAD_DAYS);
+  let changed = false, listChanged = false;
+  for (const sr of list) {
+    if (sr.paused || !sr.nextDate) continue;
+    if (!state.categories.some((c) => c.id === sr.categoryId)) continue;   // категория удалена
+    let guard = 0;
+    while (sr.nextDate <= limit && guard++ < 24) {
+      const date = sr.nextDate;
+      if (!state.transactions.some((x) => x.seriesId === sr.id && x.date === date)) {
+        const cur = sr.currency || state.settings.baseCurrency;
+        const rate = cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
+        const trx = makeTransaction({ type: sr.type, amount: sr.amount, currency: cur, rate, categoryId: sr.categoryId, date, note: sr.note || '' });
+        trx.pending = true; trx.seriesId = sr.id;
+        await db.put('transactions', trx);
+        state.transactions.push(trx);
+        changed = true;
+      }
+      sr.nextDate = stepSeriesDate(date, sr.period, sr.anchor);
+      listChanged = true;
+    }
+  }
+  if (listChanged) await writeSeries([...list]);
+  if ((changed || listChanged) && !silent) emit();
+  return changed;
+}
+
+// Создать/обновить серию. При смене расписания (дата/период) уже созданные,
+// но не подтверждённые операции серии пересоздаются; при смене суммы,
+// категории, заметки — обновляются на месте.
+export async function saveSeries(data, { keepTrxId = null } = {}) {
+  const list = [...seriesList()];
+  const idx = data.id ? list.findIndex((x) => x.id === data.id) : -1;
+  const prev = idx >= 0 ? list[idx] : null;
+  const sr = { ...(prev || { id: uid(), createdAt: Date.now() }), ...data };
+  sr.amount = Number(sr.amount);
+  if (!sr.anchor) sr.anchor = sr.nextDate;
+  const scheduleChanged = prev && (prev.nextDate !== sr.nextDate || prev.period !== sr.period || prev.anchor !== sr.anchor);
+  // Снята пауза — пропущенные за паузу даты не создаём: следующая — не раньше сегодня.
+  if (prev && prev.paused && !sr.paused) {
+    let guard = 0;
+    while (sr.nextDate < dateISO() && guard++ < 600) sr.nextDate = stepSeriesDate(sr.nextDate, sr.period, sr.anchor);
+  }
+  if (prev && (scheduleChanged || sr.paused)) {
+    // На паузу: неподтверждённые убираем, но расписание «откатываем» к самой
+    // ранней из них — после снятия паузы этот платёж появится снова.
+    if (sr.paused && !scheduleChanged) {
+      const dates = seriesPending(sr.id).filter((x) => x.id !== keepTrxId).map((x) => x.date).sort();
+      if (dates.length && dates[0] < sr.nextDate) sr.nextDate = dates[0];
+    }
+    await dropSeriesPending(sr.id, keepTrxId);
+  }
+  else if (prev) {
+    for (const x of seriesPending(sr.id)) {
+      if (x.id === keepTrxId) continue;
+      x.amount = sr.amount; x.categoryId = sr.categoryId; x.note = sr.note || ''; x.currency = sr.currency || x.currency;
+      await db.put('transactions', x);
+    }
+  }
+  if (idx >= 0) list[idx] = sr; else list.push(sr);
+  await writeSeries(list);
+  await syncSeries({ silent: true });
+  emit();
+  return sr;
+}
+
+// Отключить повтор: серия удаляется вместе с ещё не подтверждёнными
+// операциями (кроме keepTrxId). Записанные остаются в истории.
+export async function removeSeries(id, { keepTrxId = null } = {}) {
+  await dropSeriesPending(id, keepTrxId);
+  await writeSeries(seriesList().filter((x) => x.id !== id));
+  emit();
+}
+
+// Сделать операцию регулярной: серия с её датой как «якорем», следующий
+// платёж — через период после неё.
+export async function makeSeriesFromTrx(trx, period = 'month') {
+  const sr = await saveSeries({
+    type: trx.type, categoryId: trx.categoryId, amount: trx.amount, currency: trx.currency, rate: trx.rate,
+    note: trx.note || '', period, anchor: trx.date, nextDate: nextNotPast(trx.date, period), paused: false,
+  });
+  const x = state.transactions.find((y) => y.id === trx.id);
+  if (x) { x.seriesId = sr.id; await db.put('transactions', x); emit(); }
+  return sr;
+}
+
+// Предложить «Сделать ежемесячным?»: в этой категории ровно месяц назад
+// (±5 дней) была похожая по сумме операция, а между ними — ни одной (значит,
+// платёж раз в месяц, а не частые покупки). Не предлагаем, если у категории
+// уже есть регулярный платёж, если пользователь попросил не предлагать или
+// уже отвечал в этом месяце.
+export function seriesSuggestion(trx) {
+  if (!trx || trx.seriesId || trx.pending || trx.sample) return null;
+  const s = state.settings;
+  if ((s.recurNoSuggest || []).includes(trx.categoryId)) return null;
+  if ((s.recurAsked || {})[trx.categoryId] === trx.date.slice(0, 7)) return null;
+  if (seriesList().some((x) => x.categoryId === trx.categoryId)) return null;
+  const same = state.transactions.filter((x) => x.id !== trx.id && !x.pending && !x.sample
+    && x.categoryId === trx.categoryId && x.type === trx.type && x.date <= trx.date);
+  const prev = same.filter((x) => { const n = daysBetween(x.date, trx.date); return n >= 25 && n <= 35; })
+    .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  if (!prev) return null;
+  const ratio = baseAmount(trx) / (baseAmount(prev) || 1);
+  if (ratio < 0.6 || ratio > 1.6) return null;
+  if (same.some((x) => x.date > prev.date && x.date < trx.date)) return null;
+  return prev;
+}
+export async function markSuggestAsked(trx, never = false) {
+  const asked = { ...(state.settings.recurAsked || {}) };
+  asked[trx.categoryId] = trx.date.slice(0, 7);
+  state.settings.recurAsked = asked;
+  await db.put('settings', { key: 'recurAsked', value: asked });
+  if (never) {
+    const list = [...new Set([...(state.settings.recurNoSuggest || []), trx.categoryId])];
+    state.settings.recurNoSuggest = list;
+    await db.put('settings', { key: 'recurNoSuggest', value: list });
+  }
+}
+
+// Сумма в месяц по действующим сериям (в основной валюте): неделя ×52/12, год /12.
+export function seriesMonthly(type) {
+  const k = { week: 52 / 12, month: 1, year: 1 / 12 };
+  let sum = 0;
+  for (const sr of seriesList()) {
+    if (sr.paused || sr.type !== type) continue;
+    const cur = sr.currency || state.settings.baseCurrency;
+    const rate = cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
+    sum += (Number(sr.amount) || 0) * rate * (k[sr.period] || 1);
+  }
+  return sum;
 }
 
 export function totals(from, to) {
@@ -949,5 +1140,8 @@ export async function resetAll({ keepCategories = false } = {}) {
     ? ['transactions', 'planned', 'budgets', 'goals']
     : ['transactions', 'categories', 'planned', 'budgets', 'goals'];
   for (const s of stores) await db.clear(s);
+  // Регулярные платежи — тоже данные (иначе после сброса снова появились бы
+  // запланированные операции).
+  for (const k of ['recurring', 'recurAsked', 'recurNoSuggest']) { await db.remove('settings', k); delete state.settings[k]; }
   await init(); // настройки (язык/тема/фон) сохраняются; категории пере-создаются, если удалены
 }

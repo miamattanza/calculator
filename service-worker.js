@@ -1,7 +1,7 @@
 // service-worker.js — офлайн-кэш «оболочки приложения».
 // При обновлении кода увеличивайте CACHE_VERSION, чтобы обновить кэш.
 
-const CACHE_VERSION = 'fintracker-v159';
+const CACHE_VERSION = 'fintracker-v160';
 const APP_SHELL = [
   './',
   './index.html',
@@ -27,6 +27,7 @@ const APP_SHELL = [
   './js/onboarding.js',
   './js/rates.js',
   './js/views/transactions.js',
+  './js/views/recurring.js',
   './js/views/analytics.js',
   './js/views/forecast.js',
   './js/views/planning.js',

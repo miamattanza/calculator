@@ -6,6 +6,7 @@ import * as store from './store.js';
 import { t, dir, availableLangs, LANG_NAMES } from './i18n.js';
 import { el, clear } from './dom.js';
 import { renderHome, promptDuePending } from './views/transactions.js';
+import { renderRecurring } from './views/recurring.js';
 import { renderAnalytics } from './views/analytics.js';
 import { renderForecast, daysWord } from './views/forecast.js';
 import { renderPlanning } from './views/planning.js';
@@ -26,6 +27,7 @@ const SECTIONS = [
   { id: 'forecast',  icon: '📈', labelKey: 'tab_forecast',  render: (r) => renderForecast(r) },
   { id: 'planning',  icon: '🧮', labelKey: 'tab_planning',  render: (r) => renderPlanning(r) },
   { id: 'budgets',   icon: '🎯', labelKey: 'tab_budgets',   render: (r) => renderBudgets(r) },
+  { id: 'recurring', icon: '🔁', labelKey: 'tab_recurring', render: (r) => renderRecurring(r) },
   { id: 'settings',  icon: '⚙️', labelKey: 'settings_title', render: (r) => renderSettings(r, rerenderAll) },
 ];
 
@@ -307,7 +309,10 @@ async function main() {
   let dayNow = dateISO();
   const checkDay = () => {
     if (dateISO() !== dayNow) { dayNow = dateISO(); renderSection(); }   // «Сегодня/Завтра» в истории
-    if (document.visibilityState === 'visible') promptDuePending();
+    // Регулярные платежи: за день до даты — запланированная операция.
+    store.syncSeries().catch(() => {}).then(() => {
+      if (document.visibilityState === 'visible') promptDuePending();
+    });
   };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(checkDay, 400); });
   setInterval(checkDay, 60000);
