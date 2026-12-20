@@ -141,9 +141,10 @@ export function openTransactionForm(existing) {
   const dateCaret = el('span.date-caret', { 'aria-hidden': 'true', text: '▾' });
   const nativeDate = el('input.date-native', { type: 'date', value: model.date, 'aria-label': t('date') });
   const dateDisp = el('.date-disp', {}, [dayText, restText, dateCaret]);
-  // Зеркальная пара кнопок: слева — прошлое (Сегодня → Вчера → … → Неделя
+  // Зеркальная пара кнопок: слева — прошлое (Вчера → Позавчера → … → Неделя
   // назад → Сегодня), справа — будущее (Завтра → Послезавтра → … → Через неделю
-  // → Сегодня). Активна (подсвечена) та, на чьей «стороне» выбранная дата;
+  // → Сегодня). Выбрана сегодняшняя дата — по бокам «Вчера» и «Завтра», обе
+  // спокойные. Иначе активна (подсвечена) та, на чьей «стороне» выбранная дата;
   // вторая — нейтральная: слева «Сегодня» (вернуться), справа «Завтра».
   const relBtn = el('button.date-rel', { type: 'button' });
   const futBtn = el('button.date-rel.date-rel-fut', { type: 'button' });
@@ -165,10 +166,13 @@ export function openTransactionForm(existing) {
     restText.textContent = formatDate(model.date, sameYear ? { month: 'short' } : { month: 'short', year: 'numeric' });
     const n = offsetOf(model.date);
     const future = n < 0;
-    relBtn.textContent = future ? t('today') : relDayText(n);
+    // Выбран сегодняшний день: по бокам — ближайшие соседние дни «Вчера» и
+    // «Завтра» (обе кнопки спокойные), сама дата — посередине.
+    const isToday = n === 0;
+    relBtn.textContent = future ? t('today') : isToday ? t('yesterday') : relDayText(n);
     futBtn.textContent = future ? relDayText(n) : t('tomorrow');
     fitBtn(relBtn); fitBtn(futBtn);
-    relBtn.classList.toggle('idle', future);
+    relBtn.classList.toggle('idle', future || isToday);
     futBtn.classList.toggle('idle', !future);
     futBtn.classList.toggle('future', future);
     futureHint.style.display = future ? '' : 'none';
