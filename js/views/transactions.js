@@ -903,6 +903,28 @@ export function renderHome(root) {
       badge.addEventListener('click', (e) => { e.stopPropagation(); promptDuePending(); });
       headBalance.appendChild(badge);
     }
+    // Длинный баланс (миллионы) не помещается в шапку рядом с «Расходы ⌄» —
+    // шрифт суммы уменьшается ровно настолько, чтобы всё встало в строку.
+    const fitHeadBalance = () => {
+      const hdr = document.getElementById('header');
+      const v = headBalance.querySelector('.hb-value');
+      if (!hdr || !v || !headBalance.isConnected) return;
+      v.style.fontSize = '';
+      const shrink = () => {
+        let fs = parseFloat(getComputedStyle(v).fontSize) || 15;
+        while (hdr.scrollWidth > hdr.clientWidth + 0.5 && fs > 11) { fs -= 0.5; v.style.fontSize = fs + 'px'; }
+      };
+      v.textContent = money(Math.round(store.currentBalance()), base);
+      shrink();
+      // Даже мелким шрифтом не помещается (десятки миллионов) — тысячи с «К».
+      if (hdr.scrollWidth > hdr.clientWidth + 0.5) {
+        v.style.fontSize = '';
+        v.textContent = compactMoney(Math.round(store.currentBalance()), base, t('thousand_k'));
+        shrink();
+      }
+    };
+    fitHeadBalance();
+    requestAnimationFrame(fitHeadBalance);
     // Тап по балансу → «Аналитика» (быстрый доступ к статистике из шапки).
     headBalance.classList.add('tappable');
     headBalance.onclick = () => document.dispatchEvent(new CustomEvent('go-section', { detail: 'analytics' }));

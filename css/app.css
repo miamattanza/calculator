@@ -165,10 +165,14 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 #menu-btn span { display: block; width: 18px; height: 2px; border-radius: 2px; background: var(--text); }
 /* «Расходы ⌄»: обычные буквы, тёмный текст, стрелка — тап открывает выбор окна. */
 #header #mode-label { margin-inline-start: 12px; font-size: 21px; font-weight: 700; letter-spacing: -0.3px; color: var(--text);
-  display: flex; align-items: center; gap: 7px; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-#header #mode-label.expense::after, #header #mode-label.income::after { content: ''; width: 7px; height: 7px; margin-top: -4px;
-  border-right: 2px solid var(--text-3); border-bottom: 2px solid var(--text-3); transform: rotate(45deg); transition: transform .2s; }
-#header #mode-label.open::after { transform: rotate(225deg); margin-top: 4px; }
+  display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+/* Стрелка — аккуратный скруглённый шеврон в маленьком круглом значке (как у
+   выпадающих кнопок iOS); при открытом меню переворачивается. */
+#header #mode-label.expense::after, #header #mode-label.income::after { content: ''; flex: none; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.6l3 3 3-3' fill='none' stroke='%2345494F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px 12px no-repeat; transition: transform .22s cubic-bezier(.32,.72,0,1); }
+:root[data-theme="dark"] #header #mode-label.expense::after, :root[data-theme="dark"] #header #mode-label.income::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.6l3 3 3-3' fill='none' stroke='%23E6E6E6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #header #mode-label.expense::after, :root:not([data-theme="light"]) #header #mode-label.income::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.6l3 3 3-3' fill='none' stroke='%23E6E6E6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); } }
+#header #mode-label.open::after { transform: rotate(180deg); }
 #header #mode-label:active { opacity: .6; }
 .mode-menu { min-width: 180px; }
 .mode-menu-backdrop { background: rgba(0,0,0,0.12); }
@@ -176,18 +180,16 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 .mode-dot.expense { background: var(--accent); }
 .mode-dot.income { background: var(--green); }
 
-#head-spacer { flex: 1; }
-@media (max-width: 374px) {
-  #header #mode-label { font-size: 18px; gap: 5px; margin-inline-start: 10px; }
-  #head-balance { padding: 4px 8px; margin-inline-end: 6px; }
-  .hb-value { font-size: 14px; }
-  #budget-ring { margin-inline-end: 6px; width: 30px; height: 30px; }
-}
+/* Между «Расходы ⌄» и балансом — всегда хотя бы 10px. */
+#head-spacer { flex: 1; min-width: 10px; }
+/* Кнопки, заголовок, баланс и кольцо не сплющиваются; длинный баланс
+   вместо этого чуть уменьшает шрифт (см. fitHeadBalance). */
+#menu-btn, #back-btn, #mode-label, #head-balance, #budget-ring, #settings-btn { flex-shrink: 0; }
 /* Баланс: без рамки, на мягкой заливке; подпись обычными буквами. */
 #head-balance {
   display: flex; flex-direction: column; align-items: center; gap: 1px;
-  padding: 5px 12px; border-radius: 12px; background: var(--fill-soft);
-  line-height: 1.1; margin-inline-end: 8px;
+  padding: 5px 11px; border-radius: 12px; background: var(--fill-soft);
+  line-height: 1.1; margin-inline-end: 6px;
 }
 .hb-label { font-size: 11px; font-weight: 500; color: var(--text-3); }
 .hb-value { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -196,6 +198,17 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 #settings-btn { width: 42px; height: 42px; border-radius: 12px; background: var(--fill); display: flex; align-items: center; justify-content: center; font-size: 18px; color: var(--text-2); }
 #settings-btn:active { background: var(--fill-2); }
 .gear-icon { width: 21px; height: 21px; display: block; }
+/* Узкие экраны (iPhone SE): шапка плотнее, чтобы «Расходы ⌄» не касался баланса.
+   Стоит после основных правил шапки, чтобы их перекрывать. */
+@media (max-width: 374px) {
+  #header #mode-label { font-size: 18px; gap: 4px; margin-inline-start: 8px; }
+  #header #mode-label.expense::after, #header #mode-label.income::after { width: 18px; height: 18px; background-size: 11px 11px; }
+  #head-spacer { min-width: 6px; }
+  #head-balance { padding: 4px 7px; margin-inline-end: 5px; }
+  .hb-value { font-size: 13px; }
+  #budget-ring { margin-inline-end: 5px; width: 28px; height: 28px; }
+  #menu-btn, #settings-btn { width: 38px; height: 38px; }
+}
 .menu-item-icon .gear-icon { display: inline-block; vertical-align: -4px; }
 
 /* Контейнер страницы окна — тащится пальцем при свайпе. */
@@ -1343,8 +1356,9 @@ body.reordering .cat-viewport {
 .range { width: 100%; accent-color: var(--accent); height: 28px; }
 
 /* ---- Сигнал лимита в шапке ---- */
-#budget-ring { display: flex; align-items: center; justify-content: center; margin-inline-start: 0; margin-inline-end: 8px; padding: 0; background: none; width: 34px; height: 34px; position: relative; cursor: pointer; }
+#budget-ring { display: flex; align-items: center; justify-content: center; margin-inline-start: 0; margin-inline-end: 6px; padding: 0; background: none; width: 34px; height: 34px; position: relative; cursor: pointer; }
 #budget-ring .budget-ring-svg { width: 100%; height: 100%; }
+@media (max-width: 374px) { #budget-ring { margin-inline-end: 5px; width: 28px; height: 28px; } }
 /* Лимит не задан: серый пунктирный кружок с «+» (без подписи). */
 #budget-ring.no-limit:active .budget-ring-svg { transform: scale(0.9); }
 .budget-ring-svg.over { animation: ringPulse 1s ease-in-out infinite; }
