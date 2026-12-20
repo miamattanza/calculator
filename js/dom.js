@@ -65,6 +65,8 @@ export function catIcon(cat, cls) {
     // Настройки категории: цвет кнопки (--tile-color), цвет иконки (--ti),
     // «без фона» (noBg) — прозрачная плитка без тени, видна только иконка.
     box.classList.add('cat-tile');
+    // Цвет категории — для режима «значки без фона» (рисунок этим цветом).
+    box.style.setProperty('--cat-c', cat.color || tile.color);
     const noBg = !!cat.noBg;
     box.style.setProperty('--tile-color', noBg ? 'transparent' : (cat.color || tile.color));
     if (noBg) { box.style.setProperty('--shadow-long', '0'); box.classList.add('cat-tile-nobg'); }
@@ -84,6 +86,7 @@ export function catIcon(cat, cls) {
     if (isBuiltinIcon(cat.image)) box.classList.add('builtin-icon');
     box.appendChild(el('img.cat-img', { src: cat.image, alt: '' }));
   } else {
+    box.classList.add('cat-emoji-ico');
     box.textContent = cat ? cat.icon : '🔖';
   }
   return box;

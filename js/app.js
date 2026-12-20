@@ -10,7 +10,7 @@ import { renderAnalytics } from './views/analytics.js';
 import { renderForecast, daysWord } from './views/forecast.js';
 import { renderPlanning } from './views/planning.js';
 import { renderBudgets } from './views/budgets.js';
-import { renderSettings, applyTheme, applyBackground, exportJSON } from './views/settings.js';
+import { renderSettings, applyTheme, applyIconsPlain, applyBackground, exportJSON } from './views/settings.js';
 import { maybeOnboard } from './onboarding.js';
 import { updateRates } from './rates.js';
 import { dateISO } from './format.js';
@@ -238,6 +238,7 @@ async function main() {
   await store.init();
   await injectIconSprite();
   applyTheme(store.getState().settings.theme);
+  applyIconsPlain(!!store.getState().settings.iconsPlain);
   applyBackground();
 
   menuBtn.addEventListener('click', openMenu);

@@ -75,9 +75,18 @@ export function renderSettings(root, rerenderApp) {
     themeSaveTimer = setTimeout(() => store.setSetting('theme', v), THEME_FADE_MS + 60);
   });
 
+  // Значки категорий без цветного квадрата — только рисунок цветом категории.
+  const plainToggle = toggle(!!s.iconsPlain, (checked) => {
+    applyIconsPlain(checked, { animate: true });
+    clearTimeout(plainSaveTimer);
+    plainSaveTimer = setTimeout(() => store.setSetting('iconsPlain', checked), ICON_FADE_MS + 60);
+  });
+
   const themeGroup = el('.settings-group', {}, [
     settingRow(t('language'), langSelect),
     settingRow(t('theme'), themeSlider),
+    settingRow(t('icons_plain'), plainToggle),
+    el('.setting-hint', { text: t('icons_plain_hint') }),
   ]);
   root.appendChild(themeGroup);
 
@@ -1004,6 +1013,25 @@ function themeSwitch(value, onChange) {
 // включающий переходы цветов у всех элементов.
 const THEME_FADE_MS = 500;
 let themeFadeTimer = 0, themeSaveTimer = 0;
+// Режим «значки без фона»: класс на <html>, всё остальное — в CSS.
+const ICON_FADE_MS = 350;
+let plainSaveTimer = 0;
+export function applyIconsPlain(on, { animate = false } = {}) {
+  const root = document.documentElement;
+  if (root.classList.contains('icons-plain') === !!on) return;
+  const set = () => root.classList.toggle('icons-plain', !!on);
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (animate && !reduce && document.startViewTransition) {
+    root.style.setProperty('--theme-fade', ICON_FADE_MS + 'ms');
+    root.classList.add('theme-vt');
+    try {
+      document.startViewTransition(set).finished.finally(() => root.classList.remove('theme-vt'));
+      return;
+    } catch (e) { root.classList.remove('theme-vt'); }
+  }
+  set();
+}
+
 export function applyTheme(theme, { animate = false } = {}) {
   const root = document.documentElement;
   const v = theme === 'dark' ? 'dark' : 'light';

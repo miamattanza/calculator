@@ -3,6 +3,7 @@
 
 const DICT = {
   ru: {
+    icons_plain: 'Значки без фона', icons_plain_hint: 'Убирает цветные квадраты у значков категорий — остаётся только рисунок цветом категории.',
     app_name: 'Финансы',
     tab_home: 'Главная',
     tab_analytics: 'Аналитика',
@@ -144,6 +145,7 @@ const DICT = {
   },
 
   en: {
+    icons_plain: 'Icons without background', icons_plain_hint: 'Removes the coloured squares behind category icons — only the drawing remains, in the category colour.',
     app_name: 'Finance',
     tab_home: 'Home',
     tab_analytics: 'Analytics',
@@ -285,6 +287,7 @@ const DICT = {
   },
 
   it: {
+    icons_plain: 'Icone senza sfondo', icons_plain_hint: 'Rimuove i quadrati colorati dietro le icone delle categorie: resta solo il disegno, nel colore della categoria.',
     app_name: 'Finanze', tab_home: 'Home', tab_analytics: 'Analisi', tab_forecast: 'Previsione', tab_budgets: 'Budget', tab_settings: 'Altro',
     balance: 'Saldo', income: 'Entrate', expense: 'Spese', period_month: 'Mese', period_week: 'Settimana', period_day: 'Giorno', period_year: 'Anno', period_all: 'Tutto',
     add_transaction: 'Nuova operazione', edit_transaction: 'Modifica operazione', type: 'Tipo', amount: 'Importo', category: 'Categoria', date: 'Data', yesterday: 'Ieri', note: 'Nota', note_ph: 'Commento (facoltativo)', currency: 'Valuta', rate_to_base: 'Cambio verso {base}', save: 'Salva', cancel: 'Annulla', delete: 'Elimina', confirm_delete: 'Eliminare questa operazione?',
@@ -305,6 +308,7 @@ const DICT = {
   },
 
   id: {
+    icons_plain: 'Ikon tanpa latar', icons_plain_hint: 'Menghapus kotak berwarna di belakang ikon kategori — hanya gambarnya yang tersisa, dengan warna kategori.',
     app_name: 'Keuangan', tab_home: 'Beranda', tab_analytics: 'Analitik', tab_forecast: 'Perkiraan', tab_budgets: 'Anggaran', tab_settings: 'Lainnya',
     balance: 'Saldo', income: 'Pemasukan', expense: 'Pengeluaran', period_month: 'Bulan', period_week: 'Minggu', period_day: 'Hari', period_year: 'Tahun', period_all: 'Semua',
     add_transaction: 'Transaksi baru', edit_transaction: 'Ubah transaksi', type: 'Tipe', amount: 'Jumlah', category: 'Kategori', date: 'Tanggal', yesterday: 'Kemarin', note: 'Catatan', note_ph: 'Komentar (opsional)', currency: 'Mata uang', rate_to_base: 'Kurs ke {base}', save: 'Simpan', cancel: 'Batal', delete: 'Hapus', confirm_delete: 'Hapus transaksi ini?',
@@ -325,6 +329,7 @@ const DICT = {
   },
 
   es: {
+    icons_plain: 'Iconos sin fondo', icons_plain_hint: 'Quita los cuadrados de color de los iconos de categoría: solo queda el dibujo, en el color de la categoría.',
     app_name: 'Finanzas', tab_home: 'Inicio', tab_analytics: 'Análisis', tab_forecast: 'Previsión', tab_budgets: 'Presupuestos', tab_settings: 'Más',
     balance: 'Saldo', income: 'Ingresos', expense: 'Gastos', period_month: 'Mes', period_week: 'Semana', period_day: 'Día', period_year: 'Año', period_all: 'Todo',
     add_transaction: 'Nueva operación', edit_transaction: 'Editar operación', type: 'Tipo', amount: 'Importe', category: 'Categoría', date: 'Fecha', yesterday: 'Ayer', note: 'Nota', note_ph: 'Comentario (opcional)', currency: 'Moneda', rate_to_base: 'Cambio a {base}', save: 'Guardar', cancel: 'Cancelar', delete: 'Eliminar', confirm_delete: '¿Eliminar esta operación?',
@@ -345,6 +350,7 @@ const DICT = {
   },
 
   ar: {
+    icons_plain: 'أيقونات بلا خلفية', icons_plain_hint: 'يزيل المربعات الملوّنة خلف أيقونات الفئات — يبقى الرسم فقط بلون الفئة.',
     app_name: 'المالية', tab_home: 'الرئيسية', tab_analytics: 'التحليلات', tab_forecast: 'التوقعات', tab_budgets: 'الميزانيات', tab_settings: 'المزيد',
     balance: 'الرصيد', income: 'الدخل', expense: 'المصروفات', period_month: 'شهر', period_week: 'أسبوع', period_day: 'يوم', period_year: 'سنة', period_all: 'كل الوقت',
     add_transaction: 'عملية جديدة', edit_transaction: 'تعديل العملية', type: 'النوع', amount: 'المبلغ', category: 'الفئة', date: 'التاريخ', yesterday: 'أمس', note: 'ملاحظة', note_ph: 'تعليق (اختياري)', currency: 'العملة', rate_to_base: 'السعر مقابل {base}', save: 'حفظ', cancel: 'إلغاء', delete: 'حذف', confirm_delete: 'حذف هذه العملية؟',
@@ -365,6 +371,7 @@ const DICT = {
   },
 
   fr: {
+    icons_plain: 'Icônes sans fond', icons_plain_hint: 'Supprime les carrés colorés derrière les icônes de catégorie : seul le dessin reste, dans la couleur de la catégorie.',
     app_name: 'Finances', tab_home: 'Accueil', tab_analytics: 'Analytique', tab_forecast: 'Prévision', tab_budgets: 'Budgets', tab_settings: 'Plus',
     balance: 'Solde', income: 'Revenus', expense: 'Dépenses', period_month: 'Mois', period_week: 'Semaine', period_day: 'Jour', period_year: 'Année', period_all: 'Tout',
     add_transaction: 'Nouvelle opération', edit_transaction: 'Modifier l’opération', type: 'Type', amount: 'Montant', category: 'Catégorie', date: 'Date', note: 'Note', note_ph: 'Commentaire (facultatif)', currency: 'Devise', rate_to_base: 'Taux vers {base}', save: 'Enregistrer', cancel: 'Annuler', delete: 'Supprimer', confirm_delete: 'Supprimer cette opération ?',

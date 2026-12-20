@@ -1615,3 +1615,17 @@ body.modal-open { overflow: hidden; }
   transition-duration: var(--theme-fade, 500ms) !important; transition-timing-function: ease-in-out !important; }
 .theme-fading .theme-knob, .theme-fading .theme-knob .tk-ico, .theme-fading .theme-switch .ts-ico {
   transition-property: transform, opacity, background-color, color !important; transition-duration: .3s !important; }
+
+/* «Значки без фона» (Настройки → Оформление): у значков категорий убираем
+   цветной квадрат, рисунок — цветом категории и чуть крупнее. Ручной цвет
+   значка и «без фона» у отдельной категории в этом режиме не влияют. */
+.icons-plain .cat-tile { background: transparent !important; box-shadow: none !important;
+  --ti: var(--cat-c, #818995) !important; --shadow-long: 0 !important; --shadow-short: 0 !important; overflow: visible; }
+.icons-plain .cat-tile-art { transform: scale(1.38); }
+.icons-plain .cat-emoji-ico { background: transparent !important; box-shadow: none !important; }
+/* Нажатие без квадрата: внутренняя тень дала бы тёмный квадрат — только
+   лёгкое уменьшение и затемнение рисунка. */
+.icons-plain .cat-chip:active:not(.dragging) .cat-emoji,
+.icons-plain .tile-pick:active .tile-pick-art { box-shadow: none !important; transform: scale(0.9); filter: brightness(0.8); }
+/* «+» добавления категории — тоже без квадратной рамки, в одном стиле со значками. */
+.icons-plain .cat-chip.cat-add .cat-add-plus { box-shadow: none; font-size: 40px; }
