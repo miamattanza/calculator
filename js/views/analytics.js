@@ -65,7 +65,7 @@ export function renderAnalytics(root) {
     const data = breakdown.map((b) => ({
       label: b.category ? store.categoryName(b.category) : '—',
       amount: b.amount,
-      color: b.category ? b.category.color : '#726B65',
+      color: b.category ? b.category.color : '#818995',
     }));
     card.appendChild(donut(data, {
       centerTop: money(total, base),
@@ -79,7 +79,7 @@ export function renderAnalytics(root) {
     for (const b of breakdown) {
       const pct = total > 0 ? Math.round(b.amount / total * 100) : 0;
       const barLen = Math.round(b.amount / maxAmount * 100);
-      const color = b.category ? b.category.color : '#726B65';
+      const color = b.category ? b.category.color : '#818995';
       // Сама «кнопка-плитка» с иконкой и названием удлиняется вправо пропорционально
       // сумме — сплошным цветом (тем же, что в круговой диаграмме). Иконка остаётся
       // на месте, высота и радиус углов постоянны.

@@ -7,7 +7,7 @@ import { db } from './db.js';
 import { setLang, t } from './i18n.js';
 import { dateISO, monthKey, addDays, daysBetween, CURRENCIES } from './format.js';
 import {
-  DEFAULT_CATEGORIES, DEFAULT_SETTINGS, DEFAULT_TILE_MAP, makeCategory,
+  DEFAULT_CATEGORIES, DEFAULT_SETTINGS, DEFAULT_TILE_MAP, PALETTE_V2_MAP, OLD_DEFAULT_COLORS, makeCategory,
   makeTransaction, makePlanned, makeBudget, makeGoal,
 } from './models.js';
 import { isBuiltinIcon } from './icons.js';
@@ -107,6 +107,26 @@ export async function init() {
     }
     if (changed.length) await db.bulkPut('categories', changed);
     await setSetting('tilesV1', true);
+  }
+
+  // Приглушённая палитра (v2.44, один раз): стандартные категории с прежним
+  // цветом получают свой новый цвет; остальные цвета из старой палитры —
+  // соответствующий новый. Цвета, выбранные на цветовом колесе, не меняются.
+  if (!state.settings.paletteV2) {
+    const changed = [];
+    const up = (x) => (typeof x === 'string' ? x.toUpperCase() : x);
+    for (const c of state.categories) {
+      let upd = false;
+      const m = c.key && DEFAULT_TILE_MAP[c.key];
+      const was = up(c.color);
+      const next = m && m.color && was === OLD_DEFAULT_COLORS[c.key] ? m.color : PALETTE_V2_MAP[was];
+      if (next && next !== c.color) { c.color = next; upd = true; }
+      const ic = PALETTE_V2_MAP[up(c.iconColor)];
+      if (ic) { c.iconColor = ic; upd = true; }
+      if (upd) changed.push(c);
+    }
+    if (changed.length) await db.bulkPut('categories', changed);
+    await setSetting('paletteV2', true);
   }
 
   // Позиции категорий: приводим к чистым (без «дыр» и коллизий) 0..N-1 внутри

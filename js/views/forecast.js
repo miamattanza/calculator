@@ -92,7 +92,7 @@ function renderPlannedList(root, base) {
       const cat = store.categoryById(p.categoryId);
       list.appendChild(el('.trx-row', { onClick: () => openPlannedForm(p, root) }, [
         cat ? catIcon(cat, 'trx-icon')
-            : el('.trx-icon', { style: { '--chip': '#726B65' }, text: (p.type === 'income' ? '💰' : '🧾') }),
+            : el('.trx-icon', { style: { '--chip': '#818995' }, text: (p.type === 'income' ? '💰' : '🧾') }),
         el('.trx-main', {}, [
           el('.trx-title', { text: p.note || (cat ? store.categoryName(cat) : (p.type === 'income' ? t('income') : t('expense'))) }),
           el('.trx-note', { text: `${recLabel[p.recurrence]} · ${t('start_date')}: ${formatDate(p.startDate, { day: 'numeric', month: 'short' })}` }),

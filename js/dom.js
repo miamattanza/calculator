@@ -58,7 +58,7 @@ export function clear(node) { while (node.firstChild) node.removeChild(node.firs
 
 // Иконка категории: загруженное изображение (если есть) либо эмодзи.
 export function catIcon(cat, cls) {
-  const box = el('.' + (cls || 'cat-emoji'), { style: { '--chip': cat ? cat.color : '#726B65' } });
+  const box = el('.' + (cls || 'cat-emoji'), { style: { '--chip': cat ? cat.color : '#818995' } });
   const tile = cat && cat.iconKey ? iconByKey(cat.iconKey) : null;
   if (tile) {
     // Плитка: цветной квадрат + иконка (с запечённой тенью) из спрайта.

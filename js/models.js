@@ -1,6 +1,6 @@
 // models.js — фабрики сущностей и данные по умолчанию.
 
-export const APP_VERSION = '2.43';
+export const APP_VERSION = '2.44';
 
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -11,24 +11,37 @@ export function uid() {
 // key — стабильный идентификатор для перевода имени (см. i18n «cat_<key>»).
 // У пользовательских категорий key отсутствует — показывается их имя как есть.
 // Соответствие стандартных категорий новым иконкам-плиткам (iconKey) и цвету
-// группы из палитры. Стандартные доходы пока на эмодзи (иконки доходов уже есть
+// (приглушённая палитра v2.44: близкая яркость и насыщенность у всех цветов). Стандартные доходы пока на эмодзи (иконки доходов уже есть
 // в проекте и доступны для выбора в редакторе), но с цветами из палитры.
 export const DEFAULT_TILE_MAP = {
-  groceries:     { iconKey: 'groceries',                color: '#993229' },
-  cafe:          { iconKey: 'cafe-restaurants',         color: '#993229' },
-  transport:     { iconKey: 'public-transport',         color: '#305A88' },
-  housing:       { iconKey: 'rent-mortgage',            color: '#84542A' },
-  health:        { iconKey: 'doctors-diagnostics',      color: '#2C775C' },
-  entertainment: { iconKey: 'cinema-theatre-concerts',  color: '#96782C' },
-  shopping:      { iconKey: 'clothing-shoes',           color: '#8A3865' },
-  communication: { iconKey: 'internet-tv',              color: '#84542A' },
-  other:         { iconKey: 'miscellaneous',            color: '#726B65' },
+  groceries:     { iconKey: 'groceries',                color: '#72B957' },
+  cafe:          { iconKey: 'cafe-restaurants',         color: '#C66B63' },
+  transport:     { iconKey: 'public-transport',         color: '#568C82' },
+  housing:       { iconKey: 'rent-mortgage',            color: '#A78360' },
+  health:        { iconKey: 'doctors-diagnostics',      color: '#538F9B' },
+  entertainment: { iconKey: 'cinema-theatre-concerts',  color: '#C69A4D' },
+  shopping:      { iconKey: 'clothing-shoes',           color: '#A36D91' },
+  communication: { iconKey: 'internet-tv',              color: '#5889AC' },
+  other:         { iconKey: 'miscellaneous',            color: '#818995' },
   // Доходы — только цвет (эмодзи оставляем)
-  salary:        { color: '#2E8A5F' },
-  sidejob:       { color: '#2E8A5F' },
-  gift:          { color: '#3F7836' },
-  investments:   { color: '#2A2F51' },
-  other_income:  { color: '#726B65' },
+  salary:        { color: '#5A9667' },
+  sidejob:       { color: '#728A55' },
+  gift:          { color: '#BC7F55' },
+  investments:   { color: '#4B9094' },
+  other_income:  { color: '#818995' },
+};
+
+// Переход на приглушённую палитру (v2.44): прежний цвет → новый. Применяется
+// один раз к уже созданным категориям (только если цвет был из старой палитры —
+// свои цвета с колеса не трогаем).
+export const PALETTE_V2_MAP = {
+  '#84542A': '#A78360', '#993229': '#C66B63', '#305A88': '#568C82', '#2C775C': '#538F9B', '#8A3865': '#A36D91', '#43368C': '#7B79B1', '#96782C': '#C69A4D', '#3F7836': '#C07C56', '#2A2F51': '#5D7298', '#646D2C': '#8A8E58', '#296670': '#5889AC', '#52396A': '#856F9E', '#726B65': '#818995', '#7A297A': '#AB6983', '#2F7F2F': '#5A9667', '#32511F': '#728A55', '#2F6B74': '#4B9094', '#8A7F38': '#9E8F55', '#3F8D5C': '#569D7F', '#478575': '#508989', '#A66B30': '#BC7F55', '#586674': '#728697', '#6D7F39': '#88935A', '#2E8A5F': '#5A9667',
+};
+// Прежние цвета стандартных категорий: если не меняли — получают новый свой цвет.
+export const OLD_DEFAULT_COLORS = {
+  groceries: '#993229', cafe: '#993229', transport: '#305A88', housing: '#84542A', health: '#2C775C',
+  entertainment: '#96782C', shopping: '#8A3865', communication: '#84542A', other: '#726B65',
+  salary: '#2E8A5F', sidejob: '#2E8A5F', gift: '#3F7836', investments: '#2A2F51', other_income: '#726B65',
 };
 
 // Позиции (order) заданы явно: у расходов на первой странице 7 категорий и одна
@@ -37,26 +50,26 @@ export const DEFAULT_TILE_MAP = {
 // список продолжается на следующей странице.
 export const DEFAULT_CATEGORIES = [
   // Расходы (иконки-плитки)
-  { key: 'groceries',     name: 'Продукты',    type: 'expense', icon: '🛒', color: '#993229', iconKey: 'groceries',              order: 0 },
-  { key: 'cafe',          name: 'Кафе',        type: 'expense', icon: '☕️', color: '#993229', iconKey: 'cafe-restaurants',       order: 1 },
-  { key: 'transport',     name: 'Транспорт',   type: 'expense', icon: '🚕', color: '#305A88', iconKey: 'public-transport',       order: 2 },
-  { key: 'housing',       name: 'Жильё',       type: 'expense', icon: '🏠', color: '#84542A', iconKey: 'rent-mortgage',          order: 3 },
-  { key: 'health',        name: 'Здоровье',    type: 'expense', icon: '💊', color: '#2C775C', iconKey: 'doctors-diagnostics',    order: 4 },
-  { key: 'entertainment', name: 'Развлечения', type: 'expense', icon: '🎬', color: '#96782C', iconKey: 'cinema-theatre-concerts', order: 5 },
-  { key: 'shopping',      name: 'Покупки',     type: 'expense', icon: '🛍', color: '#8A3865', iconKey: 'clothing-shoes',         order: 6 },
+  { key: 'groceries',     name: 'Продукты',    type: 'expense', icon: '🛒', color: '#72B957', iconKey: 'groceries',              order: 0 },
+  { key: 'cafe',          name: 'Кафе',        type: 'expense', icon: '☕️', color: '#C66B63', iconKey: 'cafe-restaurants',       order: 1 },
+  { key: 'transport',     name: 'Транспорт',   type: 'expense', icon: '🚕', color: '#568C82', iconKey: 'public-transport',       order: 2 },
+  { key: 'housing',       name: 'Жильё',       type: 'expense', icon: '🏠', color: '#A78360', iconKey: 'rent-mortgage',          order: 3 },
+  { key: 'health',        name: 'Здоровье',    type: 'expense', icon: '💊', color: '#538F9B', iconKey: 'doctors-diagnostics',    order: 4 },
+  { key: 'entertainment', name: 'Развлечения', type: 'expense', icon: '🎬', color: '#C69A4D', iconKey: 'cinema-theatre-concerts', order: 5 },
+  { key: 'shopping',      name: 'Покупки',     type: 'expense', icon: '🛍', color: '#A36D91', iconKey: 'clothing-shoes',         order: 6 },
   // slot 7 — пустая ячейка «+»
-  { key: 'communication', name: 'Связь',       type: 'expense', icon: '📱', color: '#84542A', iconKey: 'internet-tv',            order: 8 },
-  { key: 'other',         name: 'Прочее',      type: 'expense', icon: '🔖', color: '#726B65', iconKey: 'miscellaneous',          order: 9 },
+  { key: 'communication', name: 'Связь',       type: 'expense', icon: '📱', color: '#5889AC', iconKey: 'internet-tv',            order: 8 },
+  { key: 'other',         name: 'Прочее',      type: 'expense', icon: '🔖', color: '#818995', iconKey: 'miscellaneous',          order: 9 },
   // Доходы (эмодзи, цвета из палитры)
-  { key: 'salary',        name: 'Зарплата',    type: 'income',  icon: '💼', color: '#2E8A5F', order: 0 },
-  { key: 'sidejob',       name: 'Подработка',  type: 'income',  icon: '🧾', color: '#2E8A5F', order: 1 },
-  { key: 'gift',          name: 'Подарок',     type: 'income',  icon: '🎁', color: '#3F7836', order: 2 },
-  { key: 'investments',   name: 'Инвестиции',  type: 'income',  icon: '📈', color: '#2A2F51', order: 3 },
-  { key: 'other_income',  name: 'Прочее',      type: 'income',  icon: '💰', color: '#726B65', order: 4 },
+  { key: 'salary',        name: 'Зарплата',    type: 'income',  icon: '💼', color: '#5A9667', order: 0 },
+  { key: 'sidejob',       name: 'Подработка',  type: 'income',  icon: '🧾', color: '#728A55', order: 1 },
+  { key: 'gift',          name: 'Подарок',     type: 'income',  icon: '🎁', color: '#BC7F55', order: 2 },
+  { key: 'investments',   name: 'Инвестиции',  type: 'income',  icon: '📈', color: '#4B9094', order: 3 },
+  { key: 'other_income',  name: 'Прочее',      type: 'income',  icon: '💰', color: '#818995', order: 4 },
 ];
 
 export function makeCategory({ name, type, icon, color, order, key, image, currency, iconKey, iconColor, noBg }) {
-  const c = { id: uid(), name, type, icon: icon || '🔖', color: color || '#726B65', order: order || 0 };
+  const c = { id: uid(), name, type, icon: icon || '🔖', color: color || '#818995', order: order || 0 };
   if (key) c.key = key;
   if (image) c.image = image;
   if (iconKey) c.iconKey = iconKey;
