@@ -197,6 +197,7 @@ export function openSearch(initial = {}) {
   };
   foldAllBtn.addEventListener('click', () => {
     const fold = !dayList.every((d) => folded.has(d.iso));
+    foldAllMode = fold;
     const todo = dayList.filter((d) => folded.has(d.iso) !== fold);
     if (fold) todo.forEach((d) => folded.add(d.iso)); else todo.forEach((d) => folded.delete(d.iso));
     setFolded(todo, fold, true);
@@ -244,7 +245,11 @@ export function openSearch(initial = {}) {
   const head = el('.search-head', {}, [searchRow]);
   const body = el('.form.search-form', {}, [head, filterPanel, summary, foldBar, results]);
 
-  function run() {
+  // Поколение отрисовки: порции списка от устаревшего run() отбрасываются.
+  let renderGen = 0;
+  // «Свернуть все» нажато, пока список ещё догружается, — новые дни тоже свёрнуты.
+  let foldAllMode = false;
+  function run(opts = {}) {
     // «Не учитывать избранное» не прячет операции: они остаются в списке
     // полупрозрачными, но в итог, счётчик и суммы дней не входят.
     const list = store.searchTransactions({ ...f, noFav: false });
@@ -293,36 +298,58 @@ export function openSearch(initial = {}) {
     let last = null, group = null, alt = false;
     const totals = dayTotals(list, { skipFav: f.noFav });
     const maxDay = Math.max(1e-9, ...[...totals.values()].map((x) => Math.abs(x.net)));
-    for (const trx of list) {
-      if (trx.date !== last) {
-        const header = dayHeader(trx.date, totals.get(trx.date), base, { foldable: true });
-        // Шкала дня (режим шкал, любой день): подложка под строкой дня —
-        // дата и сумма остаются на своих местах, вместо линий видна полоса.
-        const tot = totals.get(trx.date);
-        const amt = Math.abs(tot ? tot.net : 0);
-        const len = amt > 0 ? Math.max(3, Math.round(amt / maxDay * 100)) : 0;
-        header.insertBefore(el('span.trx-day-track', {}, [
-          el('span.trx-day-fill', { class: (tot && tot.net > 0) ? 'income' : '', style: { '--bar': len + '%' } }),
-        ]), header.firstChild);
-        last = trx.date; alt = !alt;
-        group = el('.trx-group' + (alt ? '.alt' : ''));
-        const d = { iso: trx.date, header, group };
-        header.setAttribute('role', 'button');
-        header.addEventListener('click', () => {
-          const fold = !folded.has(d.iso);
-          if (fold) folded.add(d.iso); else folded.delete(d.iso);
-          if (navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
-          setFolded([d], fold, true);
-          syncFoldAll();
-        });
-        dayList.push(d);
-        results.append(header, group);
+    const gen = ++renderGen;
+    let i = 0;
+    // Строит строки списка порцией примерно в count операций (день не рвём:
+    // дорисовываем его до конца).
+    const step = (count, appended) => {
+      const firstNew = dayList.length;
+      const end = Math.min(list.length, i + count);
+      for (; i < list.length && (i < end || list[i].date === last); i++) {
+        const trx = list[i];
+        if (trx.date !== last) {
+          const header = dayHeader(trx.date, totals.get(trx.date), base, { foldable: true });
+          // Шкала дня (режим шкал, любой день): подложка под строкой дня —
+          // дата и сумма остаются на своих местах, вместо линий видна полоса.
+          const tot = totals.get(trx.date);
+          const amt = Math.abs(tot ? tot.net : 0);
+          const len = amt > 0 ? Math.max(3, Math.round(amt / maxDay * 100)) : 0;
+          header.insertBefore(el('span.trx-day-track', {}, [
+            el('span.trx-day-fill', { class: (tot && tot.net > 0) ? 'income' : '', style: { '--bar': len + '%' } }),
+          ]), header.firstChild);
+          last = trx.date; alt = !alt;
+          group = el('.trx-group' + (alt ? '.alt' : ''));
+          const d = { iso: trx.date, header, group };
+          header.setAttribute('role', 'button');
+          header.addEventListener('click', () => {
+            const fold = !folded.has(d.iso);
+            if (fold) folded.add(d.iso); else folded.delete(d.iso);
+            if (navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
+            setFolded([d], fold, true);
+            syncFoldAll();
+          });
+          if (appended && foldAllMode) folded.add(d.iso);
+          dayList.push(d);
+          results.append(header, group);
+        }
+        group.appendChild(row(trx));
       }
-      group.appendChild(row(trx));
+      setFolded(dayList.slice(firstNew).filter((d) => folded.has(d.iso)), true, false);
+      syncFoldAll();
+      fitSumColumn();
+    };
+    // Первое открытие: сразу рисуем только начало списка — лист плавно выезжает,
+    // а не «выпрыгивает» после долгой отрисовки всей истории. Остальное
+    // дорисовывается порциями после анимации (лист уже на месте).
+    step(opts.initial ? 40 : list.length, false);
+    if (i < list.length) {
+      const more = () => {
+        if (gen !== renderGen || !results.isConnected) return;
+        step(50, true);
+        if (i < list.length) setTimeout(more, 16);
+      };
+      setTimeout(more, opts.delay || 0);
     }
-    setFolded(dayList.filter((d) => folded.has(d.iso)), true, false);
-    syncFoldAll();
-    fitSumColumn();
     requestAnimationFrame(fitSumColumn);   // первый показ: лист ещё не в DOM
   }
 
@@ -350,7 +377,7 @@ export function openSearch(initial = {}) {
     return wrap;
   }
 
-  run();
+  run({ initial: true, delay: 450 });
   // Список обновляется сразу после любого изменения данных (правка суммы,
   // категории, даты, удаление, избранное) — без закрытия и повторного
   // открытия истории. Позиция прокрутки сохраняется.

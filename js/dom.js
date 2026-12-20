@@ -105,12 +105,19 @@ export function sheet(title, content, { onClose, full } = {}) {
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
   document.body.appendChild(backdrop);
   document.body.classList.add('modal-open');
-  requestAnimationFrame(() => backdrop.classList.add('open'));
+  // Сначала браузер должен «увидеть» лист за нижним краем, и только потом —
+  // команду выехать; иначе при тяжёлом содержимом анимация пропадает и лист
+  // появляется рывком. Принудительный расчёт + два кадра.
+  void panel.offsetHeight;
+  requestAnimationFrame(() => requestAnimationFrame(() => backdrop.classList.add('open')));
 
   function close() {
+    // Лист уезжает вниз из того места, где его отпустили (после свайпа), — фон
+    // светлеет. Сам лист не прозрачнеет, поэтому его нужно довести до низа.
+    panel.style.transition = ''; panel.style.transform = '';
     backdrop.classList.remove('open');
     document.body.classList.remove('modal-open');
-    setTimeout(() => { backdrop.remove(); if (onClose) onClose(); }, 250);
+    setTimeout(() => { backdrop.remove(); if (onClose) onClose(); }, 300);
   }
 
   // Свайп вниз за «грабер»/шапку — закрыть лист (как в нативных iOS-листах).

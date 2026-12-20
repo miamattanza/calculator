@@ -936,12 +936,14 @@ body.reordering .key-del .pencil-body { transform: translateX(3px); transition-d
 .cat-manage-add-plus { width: 40px; height: 40px; flex-shrink: 0; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: 22px; background: var(--fill); color: var(--accent); }
 
 /* ---- Модальный лист (sheet) ---- */
+/* Затемняется только фон (цвет подложки), сам лист — плотный и выезжает
+   снизу целиком (раньше проявлялся весь слой, и лист был полупрозрачным). */
 .sheet-backdrop {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+  position: fixed; inset: 0; background: rgba(0,0,0,0);
   display: flex; align-items: flex-end; z-index: 100;
-  opacity: 0; transition: opacity .25s;
+  transition: background-color .28s ease;
 }
-.sheet-backdrop.open { opacity: 1; }
+.sheet-backdrop.open { background: rgba(0,0,0,0.4); }
 .sheet {
   width: 100%; background: var(--bg-elev);
   /* Ограничиваем высоту видимой областью с учётом «чёлки»/строки статуса
@@ -950,7 +952,8 @@ body.reordering .key-del .pencil-body { transform: translateX(3px); transition-d
   max-height: 92vh;
   max-height: calc(92dvh - var(--safe-top));
   border-radius: 16px 16px 0 0; display: flex; flex-direction: column;
-  transform: translateY(100%); transition: transform .28s cubic-bezier(.32,.72,0,1);
+  transform: translateY(100%); transition: transform .3s cubic-bezier(.32,.72,0,1);
+  box-shadow: 0 -6px 24px rgba(0,0,0,.12);
   padding-bottom: var(--safe-bottom);
 }
 .sheet-backdrop.open .sheet { transform: translateY(0); }
