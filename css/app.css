@@ -451,40 +451,49 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 .hist-total-top { display: flex; align-items: center; gap: 7px; }
 /* Справа от «История»: два отдельных окошка — «избранное» и итог месяца. */
 .hist-head-right { display: flex; align-items: stretch; gap: 8px; flex-shrink: 0; }
-/* Окошко «Не учитывать избранное»: звезда над мини-переключателем; вкл —
-   звезда зачёркнута, переключатель зелёный. */
-.hist-fav-box { display: flex; align-items: center; justify-content: center; padding: 6px 11px; border-radius: 999px; background: var(--card);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 5%, transparent), 0 3px 10px -4px rgba(0,0,0,.14); }
-.hist-fav-switch { display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 0; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.hfs-star { width: 18px; height: 18px; display: block; transition: opacity .2s; }
-.hfs-slash { display: none; }
-.hist-fav-box.nofav .hfs-slash { display: inline; }
-.hist-fav-box.nofav .hfs-star { opacity: .8; }
-.hist-fav-box.nofav .hcs-track { background: var(--green); }
-.hist-fav-box.nofav .hcs-knob { transform: translateX(13px); }
+/* Кнопка-звезда «Не учитывать избранное» — без окошка (v2.50). Отжата: звезда
+   бледная, кнопка приподнята мягкой тенью. Нажата: звезда горит (тёплое
+   свечение), кнопка «вдавлена» — внутренняя тень. Размер постоянный. */
+.hist-fav-box { display: flex; align-items: center; justify-content: center; flex: none; }
+.hist-fav-switch { width: 34px; height: 34px; border-radius: 50%; padding: 0; border: 0; cursor: pointer;
+  display: grid; place-items: center; background: var(--card); -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 5%, transparent), 0 3px 8px -3px rgba(0,0,0,.22);
+  transition: box-shadow .2s ease, background-color .2s ease, transform .1s ease; }
+.hist-fav-switch:active { transform: scale(.92); }
+.hfs-star { width: 20px; height: 20px; display: block; filter: grayscale(.9); opacity: .38;
+  transition: opacity .2s ease, filter .25s ease; }
+.hist-fav-box.nofav .hist-fav-switch { background: color-mix(in srgb, #FFB300 14%, var(--card));
+  box-shadow: inset 0 2px 5px rgba(0,0,0,.16), inset 0 0 0 1px color-mix(in srgb, #FFB300 40%, transparent); }
+.hist-fav-box.nofav .hfs-star { opacity: 1; filter: drop-shadow(0 0 4px rgba(255,179,0,.7)); }
+:root[data-theme="dark"] .hfs-star { opacity: .55; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hfs-star { opacity: .55; } }
+:root[data-theme="dark"] .hist-fav-box.nofav .hfs-star { opacity: 1; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hist-fav-box.nofav .hfs-star { opacity: 1; } }
 /* Избранная операция при «Не учитывать избранное» — полупрозрачная (в сумму не входит). */
 .swipe-wrap.fav-excluded .swipe-content > * { opacity: .38; transition: opacity .2s; }
 .hist-total-box.on .hist-total-sum { color: var(--accent); }
-/* С переключателем валют итог — компактный блок в две строки (переключатель
-   над суммой), иначе он слишком широкий и наезжает на «История». */
-.hist-total-box.has-switch { flex-direction: column; align-items: flex-end; gap: 3px; padding: 5px 11px; border-radius: 14px; }
-.hist-total-box.has-switch ~ .hist-fav-box, .hist-head-right:has(.has-switch) .hist-fav-box { border-radius: 14px; }
+/* Невидимые суммы-«призраки» держат ширину блока постоянной. */
+.hts-ghost { visibility: hidden; }
+.hist-total-box.has-switch { gap: 8px; padding: 4px 12px 4px 10px; }
 .mini-hist-left { flex: 1 1 auto; overflow: hidden; }
 .mini-hist-head .mini-hist-title, .mini-hist-head .mini-hist-month { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist-head-right { align-items: center; }
 @media (max-width: 374px) {
-  .hist-fav-box { padding: 6px 9px; }
   .mini-hist-head .mini-hist-title { font-size: 17px; }
 }
-/* Переключатель «основная ⇄ текущая»: подписи по краям, бегунок щёлкает влево/вправо. */
-.hist-cur-switch { display: flex; align-items: center; gap: 5px; padding: 0; background: none; cursor: pointer; }
-.hcs-label { font-size: 11px; font-weight: 700; color: var(--text-3); transition: color .2s; min-width: 12px; text-align: center; }
+/* Переключатель «основная ⇄ текущая» — вертикальный: подписи столбиком
+   (основная сверху, текущая снизу), бегунок ходит вверх/вниз напротив них. */
+.hist-cur-switch { display: flex; align-items: center; gap: 4px; padding: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.hcs-labels { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.hcs-label { font-size: 10px; line-height: 12px; font-weight: 700; color: var(--text-3); transition: color .2s; min-width: 12px; text-align: center; }
 .hist-total-box:not(.on) .hcs-label.left, .hist-total-box.on .hcs-label.right { color: var(--text); }
-.hcs-track { position: relative; width: 30px; height: 17px; border-radius: 9px; background: var(--fill-2);
+.hcs-track { position: relative; border-radius: 9px; background: var(--fill-2);
   box-shadow: inset 0 1px 2px rgba(0,0,0,.18); transition: background .2s; }
+.hcs-track.vert { width: 15px; height: 25px; }
 .hist-total-box.on .hist-cur-switch .hcs-track { background: var(--accent); }
-.hcs-knob { position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff;
+.hcs-knob { position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff;
   box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .22s cubic-bezier(.34,1.4,.5,1); }
-.hist-total-box.on .hist-cur-switch .hcs-knob { transform: translateX(13px); }
+.hist-total-box.on .hist-cur-switch .hcs-knob { transform: translateY(10px); }
 .mini-more { display: block; width: 100%; text-align: center; color: var(--accent); font-size: 14px; font-weight: 600; padding: 12px 0 4px; }
 .mini-empty { text-align: center; color: var(--text-3); padding: 16px; font-size: 15px; }
 

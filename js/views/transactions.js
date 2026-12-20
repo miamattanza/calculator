@@ -1685,13 +1685,19 @@ export function renderHome(root) {
   const sumText = (c) => compactMoney(Math.round(monthTotalIn(c)), c, kLetter);
   const sumBase = el('span.hts-v.base', { text: sumText(base) });
   const sumCur = hasSwitch ? el('span.hts-v.cur', { text: sumText(curCur) }) : null;
-  const sumEl = el('.hist-total-sum', {}, [sumBase, sumCur]);
+  // Невидимые «призраки» — суммы с избранным (они не меньше): ширина блока
+  // не меняется при нажатии звезды, и звезда рядом не сдвигается.
+  const ghostText = (c) => { const keep = monthTx; monthTx = monthAll; const v = sumText(c); monthTx = keep; return v; };
+  const sumEl = el('.hist-total-sum', {}, [sumBase, sumCur,
+    el('span.hts-v.hts-ghost', { 'aria-hidden': 'true', text: ghostText(base) }),
+    hasSwitch ? el('span.hts-v.hts-ghost', { 'aria-hidden': 'true', text: ghostText(curCur) }) : null]);
   const topRow = el('.hist-total-top');
-  // Звёздочка-переключатель «Не учитывать избранное» (третий дубль: фильтр
-  // истории, строка над историей и здесь). Вкл — звезда зачёркнута.
+  // Кнопка-звезда «Не учитывать избранное» (дубль переключателя над историей).
+  // Нажата — звезда горит, кнопка «вдавлена»; отжата — звезда бледная, кнопка
+  // приподнята тенью.
   const favSw = el('button.hist-fav-switch', {
     type: 'button', role: 'switch', 'aria-checked': noFav ? 'true' : 'false', 'aria-label': t('fav_exclude'), title: t('fav_exclude'),
-    html: '<svg class="hfs-star" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="favStarM" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarM)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/><path class="hfs-slash" d="M3.5 3.5 L20.5 20.5" stroke="var(--card)" stroke-width="4.2" stroke-linecap="round"/><path class="hfs-slash" d="M3.5 3.5 L20.5 20.5" stroke="var(--text-2)" stroke-width="1.8" stroke-linecap="round"/></svg><span class="hcs-track"><span class="hcs-knob"></span></span>',
+    html: '<svg class="hfs-star" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="favStarM" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarM)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>',
     onClick: () => {
       if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
       const on = !favBox.classList.contains('nofav');
@@ -1724,9 +1730,13 @@ export function renderHome(root) {
         totalBox._t = setTimeout(() => store.setSetting('histTotalCur', on ? 'current' : 'base'), 260);
       },
     }, [
-      el('span.hcs-label.left', { text: curLabel(base) }),
-      el('span.hcs-track', {}, [el('span.hcs-knob')]),
-      el('span.hcs-label.right', { text: curLabel(curCur) }),
+      // Вертикальный переключатель: основная валюта сверху, текущая снизу,
+      // бегунок ходит вверх/вниз напротив подписи.
+      el('span.hcs-labels', {}, [
+        el('span.hcs-label.left', { text: curLabel(base) }),
+        el('span.hcs-label.right', { text: curLabel(curCur) }),
+      ]),
+      el('span.hcs-track.vert', {}, [el('span.hcs-knob')]),
     ]);
     topRow.append(sw);
   }
