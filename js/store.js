@@ -7,7 +7,7 @@ import { db } from './db.js';
 import { setLang, t } from './i18n.js';
 import { dateISO, monthKey, addDays, daysBetween, CURRENCIES } from './format.js';
 import {
-  DEFAULT_CATEGORIES, DEFAULT_SETTINGS, DEFAULT_TILE_MAP, PALETTE_V2_MAP, OLD_DEFAULT_COLORS, makeCategory,
+  DEFAULT_CATEGORIES, DEFAULT_SETTINGS, DEFAULT_TILE_MAP, PALETTE_V2_MAP, PALETTE_V3_MAP, OLD_DEFAULT_COLORS, makeCategory,
   makeTransaction, makePlanned, makeBudget, makeGoal,
 } from './models.js';
 import { isBuiltinIcon } from './icons.js';
@@ -127,6 +127,21 @@ export async function init() {
     }
     if (changed.length) await db.bulkPut('categories', changed);
     await setSetting('paletteV2', true);
+  }
+
+  // v2.45 (один раз): зелёный «Продуктов» и золотой «Развлечений» стали
+  // темнее — в один уровень с остальными цветами палитры.
+  if (!state.settings.paletteV3) {
+    const changed = [];
+    const up = (x) => (typeof x === 'string' ? x.toUpperCase() : x);
+    for (const c of state.categories) {
+      let upd = false;
+      if (PALETTE_V3_MAP[up(c.color)]) { c.color = PALETTE_V3_MAP[up(c.color)]; upd = true; }
+      if (PALETTE_V3_MAP[up(c.iconColor)]) { c.iconColor = PALETTE_V3_MAP[up(c.iconColor)]; upd = true; }
+      if (upd) changed.push(c);
+    }
+    if (changed.length) await db.bulkPut('categories', changed);
+    await setSetting('paletteV3', true);
   }
 
   // Позиции категорий: приводим к чистым (без «дыр» и коллизий) 0..N-1 внутри

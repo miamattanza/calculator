@@ -1,6 +1,6 @@
 // models.js — фабрики сущностей и данные по умолчанию.
 
-export const APP_VERSION = '2.44';
+export const APP_VERSION = '2.45';
 
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -14,12 +14,12 @@ export function uid() {
 // (приглушённая палитра v2.44: близкая яркость и насыщенность у всех цветов). Стандартные доходы пока на эмодзи (иконки доходов уже есть
 // в проекте и доступны для выбора в редакторе), но с цветами из палитры.
 export const DEFAULT_TILE_MAP = {
-  groceries:     { iconKey: 'groceries',                color: '#72B957' },
+  groceries:     { iconKey: 'groceries',                color: '#69965A' },
   cafe:          { iconKey: 'cafe-restaurants',         color: '#C66B63' },
   transport:     { iconKey: 'public-transport',         color: '#568C82' },
   housing:       { iconKey: 'rent-mortgage',            color: '#A78360' },
   health:        { iconKey: 'doctors-diagnostics',      color: '#538F9B' },
-  entertainment: { iconKey: 'cinema-theatre-concerts',  color: '#C69A4D' },
+  entertainment: { iconKey: 'cinema-theatre-concerts',  color: '#A98034' },
   shopping:      { iconKey: 'clothing-shoes',           color: '#A36D91' },
   communication: { iconKey: 'internet-tv',              color: '#5889AC' },
   other:         { iconKey: 'miscellaneous',            color: '#818995' },
@@ -35,8 +35,10 @@ export const DEFAULT_TILE_MAP = {
 // один раз к уже созданным категориям (только если цвет был из старой палитры —
 // свои цвета с колеса не трогаем).
 export const PALETTE_V2_MAP = {
-  '#84542A': '#A78360', '#993229': '#C66B63', '#305A88': '#568C82', '#2C775C': '#538F9B', '#8A3865': '#A36D91', '#43368C': '#7B79B1', '#96782C': '#C69A4D', '#3F7836': '#C07C56', '#2A2F51': '#5D7298', '#646D2C': '#8A8E58', '#296670': '#5889AC', '#52396A': '#856F9E', '#726B65': '#818995', '#7A297A': '#AB6983', '#2F7F2F': '#5A9667', '#32511F': '#728A55', '#2F6B74': '#4B9094', '#8A7F38': '#9E8F55', '#3F8D5C': '#569D7F', '#478575': '#508989', '#A66B30': '#BC7F55', '#586674': '#728697', '#6D7F39': '#88935A', '#2E8A5F': '#5A9667',
+  '#84542A': '#A78360', '#993229': '#C66B63', '#305A88': '#568C82', '#2C775C': '#538F9B', '#8A3865': '#A36D91', '#43368C': '#7B79B1', '#96782C': '#A98034', '#3F7836': '#C07C56', '#2A2F51': '#5D7298', '#646D2C': '#8A8E58', '#296670': '#5889AC', '#52396A': '#856F9E', '#726B65': '#818995', '#7A297A': '#AB6983', '#2F7F2F': '#5A9667', '#32511F': '#728A55', '#2F6B74': '#4B9094', '#8A7F38': '#9E8F55', '#3F8D5C': '#569D7F', '#478575': '#508989', '#A66B30': '#BC7F55', '#586674': '#728697', '#6D7F39': '#88935A', '#2E8A5F': '#5A9667',
 };
+// v2.45: зелёный и золотой приведены к общей яркости остальных цветов.
+export const PALETTE_V3_MAP = { '#72B957': '#69965A', '#C69A4D': '#A98034' };
 // Прежние цвета стандартных категорий: если не меняли — получают новый свой цвет.
 export const OLD_DEFAULT_COLORS = {
   groceries: '#993229', cafe: '#993229', transport: '#305A88', housing: '#84542A', health: '#2C775C',
@@ -50,12 +52,12 @@ export const OLD_DEFAULT_COLORS = {
 // список продолжается на следующей странице.
 export const DEFAULT_CATEGORIES = [
   // Расходы (иконки-плитки)
-  { key: 'groceries',     name: 'Продукты',    type: 'expense', icon: '🛒', color: '#72B957', iconKey: 'groceries',              order: 0 },
+  { key: 'groceries',     name: 'Продукты',    type: 'expense', icon: '🛒', color: '#69965A', iconKey: 'groceries',              order: 0 },
   { key: 'cafe',          name: 'Кафе',        type: 'expense', icon: '☕️', color: '#C66B63', iconKey: 'cafe-restaurants',       order: 1 },
   { key: 'transport',     name: 'Транспорт',   type: 'expense', icon: '🚕', color: '#568C82', iconKey: 'public-transport',       order: 2 },
   { key: 'housing',       name: 'Жильё',       type: 'expense', icon: '🏠', color: '#A78360', iconKey: 'rent-mortgage',          order: 3 },
   { key: 'health',        name: 'Здоровье',    type: 'expense', icon: '💊', color: '#538F9B', iconKey: 'doctors-diagnostics',    order: 4 },
-  { key: 'entertainment', name: 'Развлечения', type: 'expense', icon: '🎬', color: '#C69A4D', iconKey: 'cinema-theatre-concerts', order: 5 },
+  { key: 'entertainment', name: 'Развлечения', type: 'expense', icon: '🎬', color: '#A98034', iconKey: 'cinema-theatre-concerts', order: 5 },
   { key: 'shopping',      name: 'Покупки',     type: 'expense', icon: '🛍', color: '#A36D91', iconKey: 'clothing-shoes',         order: 6 },
   // slot 7 — пустая ячейка «+»
   { key: 'communication', name: 'Связь',       type: 'expense', icon: '📱', color: '#5889AC', iconKey: 'internet-tv',            order: 8 },
