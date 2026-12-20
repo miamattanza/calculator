@@ -453,7 +453,7 @@ export async function saveTransaction(data) {
       // скрытии запланированных она видна несколько секунд (см. isPlannedHidden).
       if (!existing || !existing.pending || existing.date !== trx.date) trx.revealAt = Date.now();
       trx.pending = true;
-    } else { delete trx.pending; delete trx.hideUntilDue; delete trx.revealAt; }
+    } else { delete trx.pending; delete trx.hideUntilDue; delete trx.revealAt; delete trx.showPlanned; }
   }
   await db.put('transactions', trx);
   // Первая собственная запись — запоминаем дату один раз (отсчёт для прогноза).
@@ -576,11 +576,66 @@ export async function postponePending(id) {
 // и в день платежа они видны). Только что созданная видна PLANNED_REVEAL_MS,
 // затем уходит анимацией.
 export const PLANNED_REVEAL_MS = 3500;
+// Правило: «Скрыть» у операции → скрыта до своего дня; исключение (глаз
+// открыт в «Регулярных платежах») → видна; иначе — по настройке серии или
+// общей галочке «Скрывать запланированные» (кроме тех, что уже завтра).
 function plannedHideRule(x) {
   if (!x || !x.pending) return false;
   const today = dateISO();
   if (x.date <= today) return false;
-  return !!x.hideUntilDue || (!!state.settings.hidePlanned && x.date > addDays(today, 1));
+  if (x.hideUntilDue) return true;
+  if (x.showPlanned) return false;
+  const sr = x.seriesId ? seriesById(x.seriesId) : null;
+  if (sr && sr.planVis === 'show') return false;
+  const far = x.date > addDays(today, 1);
+  if (sr && sr.planVis === 'hide') return far;
+  return !!state.settings.hidePlanned && far;
+}
+// Скрыта ли запланированная (без учёта «показа на несколько секунд»).
+export function plannedHiddenRule(x) { return plannedHideRule(x); }
+// Скрыт ли регулярный платёж (для глаза в разделе «Регулярные платежи»).
+export function seriesHidden(sr) {
+  if (!sr) return false;
+  const today = dateISO();
+  if (seriesPending(sr.id).some((x) => x.date > today && x.hideUntilDue)) return true;
+  if (sr.planVis === 'show') return false;
+  if (sr.planVis === 'hide') return true;
+  return !!state.settings.hidePlanned;
+}
+// Глаз у регулярного платежа: скрыть / показать (исключение из общей галочки).
+export async function setSeriesHidden(id, hide) {
+  const g = !!state.settings.hidePlanned;
+  for (const x of seriesPending(id)) {
+    let ch = false;
+    if (!hide && x.hideUntilDue) { delete x.hideUntilDue; ch = true; }
+    if (x.showPlanned) { delete x.showPlanned; ch = true; }
+    if (x.revealAt) { delete x.revealAt; ch = true; }
+    if (ch) await db.put('transactions', x);
+  }
+  const list = seriesList().map((sr) => {
+    if (sr.id !== id) return sr;
+    const n = { ...sr };
+    delete n.planVis;
+    if (hide && !g) n.planVis = 'hide';
+    if (!hide && g) n.planVis = 'show';
+    return n;
+  });
+  await writeSeries(list);
+  emit();
+}
+// Глаз у разовой запланированной операции.
+export async function setPlannedHidden(id, hide) {
+  const x = state.transactions.find((y) => y.id === id);
+  if (!x) return;
+  if (hide) { x.hideUntilDue = true; delete x.showPlanned; }
+  else { delete x.hideUntilDue; if (state.settings.hidePlanned) x.showPlanned = true; else delete x.showPlanned; }
+  delete x.revealAt;
+  await db.put('transactions', x);
+  emit();
+}
+// Разовые (не регулярные) запланированные операции — для раздела.
+export function oneOffPlanned() {
+  return state.transactions.filter((x) => x.pending && !x.seriesId).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 export function isPlannedHidden(x, now = Date.now()) {
   if (!plannedHideRule(x)) return false;
@@ -595,7 +650,7 @@ export function plannedHideAt(x) {
 export async function hidePlanned(id) {
   const x = state.transactions.find((y) => y.id === id);
   if (!x) return;
-  x.hideUntilDue = true; delete x.revealAt;
+  x.hideUntilDue = true; delete x.revealAt; delete x.showPlanned;
   await db.put('transactions', x);
   emit();
 }
@@ -736,12 +791,28 @@ export async function removeSeries(id, { keepTrxId = null } = {}) {
 // Сделать операцию регулярной: серия с её датой как «якорем», следующий
 // платёж — через период после неё.
 export async function makeSeriesFromTrx(trx, period = 'month') {
+  // Повтор включают у старой операции, а следующий платёж уже записан вручную
+  // (та же категория, ±5 дней от даты по расписанию, после исходной) — он и
+  // есть это «повторение»: привязываем его к серии и не создаём дубль.
+  const win = period === 'day' ? 0 : period === 'week' ? 2 : 5;
+  const already = [];
+  let next = nextNotPast(trx.date, period), guard = 0;
+  for (;;) {
+    const hit = state.transactions.find((y) => y.id !== trx.id && !y.pending && !y.seriesId && y.type === trx.type
+      && y.categoryId === trx.categoryId && y.date > trx.date && Math.abs(daysBetween(y.date, next)) <= win
+      && !already.includes(y));
+    if (!hit || guard++ > 24) break;
+    already.push(hit);
+    next = stepSeriesDate(next, period, trx.date);
+  }
   const sr = await saveSeries({
     type: trx.type, categoryId: trx.categoryId, amount: trx.amount, currency: trx.currency, rate: trx.rate,
-    note: trx.note || '', period, anchor: trx.date, nextDate: nextNotPast(trx.date, period), paused: false,
+    note: trx.note || '', period, anchor: trx.date, nextDate: next, paused: false,
   });
-  const x = state.transactions.find((y) => y.id === trx.id);
-  if (x) { x.seriesId = sr.id; await db.put('transactions', x); emit(); }
+  for (const y of [state.transactions.find((z) => z.id === trx.id), ...already]) {
+    if (y) { y.seriesId = sr.id; await db.put('transactions', y); }
+  }
+  emit();
   return sr;
 }
 
@@ -956,12 +1027,57 @@ export function dataSpanDays() {
 
 // Средний дневной чистый поток (доходы−расходы) за ВЕСЬ период ведения учёта:
 // (все доходы − все расходы) ÷ число дней. Чем дольше ведётся учёт, тем точнее.
-export function averageDailyNet() {
-  const list = counted();
+// excludeSeries — без операций действующих регулярных платежей: в прогнозе и
+// планировании они добавляются явно по расписанию (иначе, например, аренда
+// учлась бы дважды — в среднем по истории и по датам впереди).
+export function averageDailyNet({ excludeSeries = false } = {}) {
+  let list = counted();
   if (!list.length) return 0;
+  if (excludeSeries) {
+    const ids = new Set(seriesList().filter((x) => !x.paused).map((x) => x.id));
+    list = list.filter((t) => !(t.seriesId && ids.has(t.seriesId)));
+  }
   let i = 0, o = 0;
   for (const t of list) { if (t.type === 'income') i += baseAmount(t); else o += baseAmount(t); }
   return (i - o) / dataSpanDays();
+}
+
+// Курс серии к основной валюте (актуальный, иначе сохранённый).
+function seriesRate(sr) {
+  const cur = sr.currency || state.settings.baseCurrency;
+  return cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
+}
+
+// Будущие (ещё не проведённые) платежи до toISO включительно:
+//  — запланированные операции, ждущие подтверждения (разовые и уже созданные
+//    регулярные; в т.ч. наступившие, но не подтверждённые);
+//  — даты действующих регулярных платежей, которые ещё не созданы.
+// В балансе они не учтены (до «Записать»), поэтому прогноз добавляет их явно.
+export function scheduledFlows(toISO, { seriesOnly = false } = {}) {
+  let inc = 0, out = 0;
+  const items = [];
+  const add = (type, amt, date, src) => {
+    if (type === 'income') inc += amt; else out += amt;
+    items.push({ type, amount: amt, date, ...src });
+  };
+  for (const x of state.transactions) {
+    if (!x.pending || x.date > toISO) continue;
+    if (seriesOnly && !x.seriesId) continue;
+    add(x.type, baseAmount(x), x.date, { trx: x });
+  }
+  for (const sr of seriesList()) {
+    if (sr.paused || !sr.nextDate) continue;
+    if (!state.categories.some((c) => c.id === sr.categoryId)) continue;
+    const amt = (Number(sr.amount) || 0) * seriesRate(sr);
+    let d = sr.nextDate, guard = 0;
+    while (d <= toISO && guard++ < 2000) { add(sr.type, amt, d, { series: sr }); d = stepSeriesDate(d, sr.period, sr.anchor); }
+  }
+  return { inc, out, items };
+}
+
+// Средний дневной вклад регулярных платежей.
+export function seriesDailyNet() {
+  return (seriesMonthly('income') - seriesMonthly('expense')) / (365 / 12);
 }
 
 // Средний дневной вклад плановых платежей (зарплата и т.п.), приведённый к дню.
@@ -983,13 +1099,19 @@ export function planningEstimate(goalAmount) {
   // Те же условия, что у прогноза: прошёл полный цикл (30 дней с первой
   // записи) и есть и доходы, и расходы. Раньше темп — случайная цифра.
   const enoughData = forecastReadiness().ready;
-  const dailyRate = averageDailyNet() + plannedDailyNet();
+  // Темп = тренд по истории (без регулярных) + плановые платежи + регулярные.
+  const dailyRate = averageDailyNet({ excludeSeries: true }) + plannedDailyNet() + seriesDailyNet();
   const amount = Number(goalAmount) || 0;
-  const balance = currentBalance();
+  // Свободные деньги: баланс минус уже назначенные разовые платежи (запланированные,
+  // ещё не подтверждённые) — они «заняты», копить из них нельзя. Регулярные
+  // учтены в темпе.
+  let committed = 0;
+  for (const x of state.transactions) if (x.pending && !x.seriesId) committed += x.type === 'income' ? baseAmount(x) : -baseAmount(x);
+  const balance = currentBalance() + committed;
   const canBuyNow = amount > 0 && balance >= amount; // уже хватает — покупка сразу
   let days = null, date = null, reachable = false;
   if (!canBuyNow && dailyRate > 0 && amount > 0) {
-    // копим недостающую часть от текущего баланса
+    // копим недостающую часть от свободного баланса
     const need = amount - Math.max(0, balance);
     days = Math.ceil(need / dailyRate);
     date = addDays(dateISO(), days);
@@ -1020,7 +1142,11 @@ export function forecast(targetISO) {
     }
   }
 
-  const trendDaily = averageDailyNet();
+  // Запланированные операции и регулярные платежи до целевой даты — в
+  // «Плановые доходы / расходы»; тренд — без операций регулярных платежей.
+  const sched = targetISO >= today ? scheduledFlows(targetISO) : { inc: 0, out: 0, items: [] };
+  plannedIn += sched.inc; plannedOut += sched.out;
+  const trendDaily = averageDailyNet({ excludeSeries: true });
   const trendDelta = trendDaily * daysAhead;
   const projected = balance + plannedIn - plannedOut + trendDelta;
 
@@ -1028,6 +1154,7 @@ export function forecast(targetISO) {
     today, targetISO, daysAhead, enoughData: dataSpanDays() >= 30,
     balance, plannedIn, plannedOut, trendDaily, trendDelta, projected,
     items: items.sort((a, b) => (a.next < b.next ? -1 : 1)),
+    scheduled: sched.items,
   };
 }
 

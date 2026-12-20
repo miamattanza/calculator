@@ -7,7 +7,7 @@ import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { el, clear, sheet, field, segmented, toast, confirmDialog, toggle, catIcon } from '../dom.js';
 import { money, formatDate, dateISO, CURRENCIES } from '../format.js';
-import { recBadge, seriesRule, REC_SVG, REC_PERIODS } from './transactions.js';
+import { recBadge, seriesRule, REC_SVG, REC_PERIODS, openTransactionForm } from './transactions.js';
 
 const fmtShort = (iso) => formatDate(iso, { day: 'numeric', month: 'short' });
 
@@ -44,24 +44,65 @@ export function renderRecurring(root) {
       ]));
     }
   }
+  // Разовые запланированные (операции на будущую дату без повтора).
+  const once = store.oneOffPlanned();
+  if (once.length) {
+    root.appendChild(el('.group-caption', { text: t('planned_once') }));
+    const g = el('.trx-group.rec-list');
+    for (const x of once) g.appendChild(oneOffRow(x));
+    root.appendChild(g);
+  }
   root.appendChild(el('button.rec-add', { type: 'button', onClick: () => openSeriesForm(null) }, [
     el('span', { text: '+ ' + t('rec_add') }),
   ]));
+}
+
+// Глаз: открыт — платёж виден в истории заранее; зачёркнут — скрыт до
+// накануне / дня платежа. Тап — переключить (при включённой галочке
+// «Скрывать запланированные» открытый глаз = исключение из неё).
+const EYE_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1"/><path d="M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
+function eyeBtn(hidden, onToggle) {
+  return el('button.rec-eye' + (hidden ? '.off' : ''), {
+    type: 'button', html: hidden ? EYE_OFF_SVG : EYE_SVG,
+    'aria-label': hidden ? t('rec_show_btn') : t('hide_planned_btn'), 'aria-pressed': String(hidden),
+    onClick: (e) => { e.stopPropagation(); onToggle(!hidden); },
+  });
 }
 
 function seriesRow(sr) {
   const cat = store.categoryById(sr.categoryId);
   const icon = el('.trx-icon-wrap', {}, [catIcon(cat, 'trx-icon'), recBadge()]);
   const title = (cat ? store.categoryName(cat) : '—') + (sr.note ? ' · ' + sr.note : '');
-  const when = sr.paused ? t('rec_paused') : t('rec_next', { date: fmtShort(sr.nextDate) });
+  const hidden = !sr.paused && store.seriesHidden(sr);
+  const when = sr.paused ? t('rec_paused') : t('rec_next', { date: fmtShort(sr.nextDate) }) + (hidden ? ' · ' + t('rec_hidden') : '');
   const sign = sr.type === 'income' ? '+' : '−';
-  return el('button.trx-row.rec-row' + (sr.paused ? '.paused' : ''), { type: 'button', onClick: () => openSeriesForm(sr) }, [
+  return el('.trx-row.rec-row' + (sr.paused ? '.paused' : ''), { role: 'button', tabindex: '0', onClick: () => openSeriesForm(sr) }, [
     icon,
     el('.trx-main', {}, [
       el('.trx-title', { text: title }),
       el('.trx-note', { text: seriesRule(sr) + ' · ' + when }),
     ]),
     el('.trx-amount' + (sr.type === 'income' ? '.income' : ''), { text: sign + money(Number(sr.amount) || 0, sr.currency || store.baseCurrency()) }),
+    sr.paused ? null : eyeBtn(hidden, (h) => store.setSeriesHidden(sr.id, h)),
+  ]);
+}
+
+// Разовая запланированная операция (не регулярная): тап — редактор операции.
+function oneOffRow(x) {
+  const cat = store.categoryById(x.categoryId);
+  const title = (cat ? store.categoryName(cat) : '—') + (x.note ? ' · ' + x.note : '');
+  const future = x.date > dateISO();
+  const hidden = future && store.plannedHiddenRule(x);
+  const sign = x.type === 'income' ? '+' : '−';
+  return el('.trx-row.rec-row', { role: 'button', tabindex: '0', onClick: () => openTransactionForm(x) }, [
+    el('.trx-icon-wrap', {}, [catIcon(cat, 'trx-icon')]),
+    el('.trx-main', {}, [
+      el('.trx-title', { text: title }),
+      el('.trx-note', { text: formatDate(x.date, { day: 'numeric', month: 'long' }) + (hidden ? ' · ' + t('rec_hidden') : '') }),
+    ]),
+    el('.trx-amount' + (x.type === 'income' ? '.income' : ''), { text: sign + money(Number(x.amount) || 0, x.currency) }),
+    future ? eyeBtn(hidden, (h) => store.setPlannedHidden(x.id, h)) : null,
   ]);
 }
 

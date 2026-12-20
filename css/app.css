@@ -1711,3 +1711,9 @@ body.reordering .entry-keypad.rec-drop .key-rec { z-index: 47; }
 body.reordering .entry-keypad.rec-drop .key-rec .key0-inner { transform: rotateY(180deg); }
 .key-rec.rec-over .key-rec-back { background: var(--accent); color: #fff; transform: scale(1.04); }
 .key-rec.rec-over .key-rec-back::after { color: #fff; }
+/* Глаз в «Регулярных платежах»: открыт — виден в истории заранее, зачёркнут — скрыт. */
+.rec-row { cursor: pointer; }
+.rec-eye { flex: none; width: 36px; height: 36px; margin-inline-start: 6px; margin-inline-end: -6px; border: none; border-radius: 50%;
+  background: transparent; color: var(--text-3); display: grid; place-items: center; }
+.rec-eye.off { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.rec-eye:active { transform: scale(.92); }
