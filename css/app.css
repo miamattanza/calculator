@@ -1579,36 +1579,52 @@ body.modal-open { overflow: hidden; }
 .date-rel.future { background: color-mix(in srgb, var(--accent) 22%, var(--card)); }
 .date-future-hint { margin-top: 8px; font-size: 12.5px; line-height: 1.35; color: var(--text-3); }
 
-/* Ползунок темы в Настройках: слева луна (тёмная), справа солнце (светлая). */
+/* Ползунки «Оформления» в Настройках (одного размера, в одной строке):
+   тема — слева луна (тёмная), справа солнце (светлая); значки категорий —
+   слева в квадрате, справа без фона. На дорожке — значок другого положения,
+   на бегунке — выбранного. */
+.look-switches { display: flex; gap: 10px; flex: none; }
 .theme-switch { position: relative; flex: none; width: 64px; height: 34px; padding: 0; border: none; border-radius: 999px;
-  background: #D9E8F5; box-shadow: inset 0 1px 2px rgba(0,0,0,.12); cursor: pointer; touch-action: none;
+  background: var(--fill); box-shadow: inset 0 1px 2px rgba(0,0,0,.12); cursor: pointer; touch-action: none;
   -webkit-tap-highlight-color: transparent; transition: background-color .3s ease; }
-.theme-switch.dark { background: #2E3654; box-shadow: inset 0 1px 3px rgba(0,0,0,.45); }
 .theme-switch .ts-ico { position: absolute; top: 0; bottom: 0; width: 34px; display: grid; place-items: center; transition: opacity .3s ease, color .3s ease; }
-.theme-switch .ts-moon { left: 0; color: #8A97AC; }
-.theme-switch .ts-sun { right: 0; color: #C9A35A; opacity: 0; }
-.theme-switch.dark .ts-moon { opacity: 0; }
-.theme-switch.dark .ts-sun { opacity: .75; }
+.theme-switch .ts-l { left: 0; }
+.theme-switch .ts-r { right: 0; opacity: 0; }
+.theme-switch.left .ts-l { opacity: 0; }
+.theme-switch.left .ts-r { opacity: .75; }
 .theme-knob { position: absolute; left: 3px; top: 3px; width: 28px; height: 28px; border-radius: 50%;
   background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25), 0 2px 6px rgba(0,0,0,.08);
   transform: translateX(30px); transition: transform .3s cubic-bezier(.3,.7,.4,1), background-color .3s ease; }
-.theme-switch.dark .theme-knob { transform: translateX(0); background: #E9ECF5; }
+.theme-switch.left .theme-knob { transform: translateX(0); }
 .theme-switch.dragging .theme-knob { transition: background-color .3s ease; }
 .theme-knob .tk-ico { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity .25s ease, transform .3s ease; }
-.theme-knob .tk-sun { color: #E2A23B; }
-.theme-knob .tk-moon { color: #4A5680; opacity: 0; transform: rotate(-40deg) scale(.6); }
-.theme-switch.dark .tk-sun { opacity: 0; transform: rotate(60deg) scale(.6); }
-.theme-switch.dark .tk-moon { opacity: 1; transform: none; }
+.theme-knob .tk-l { opacity: 0; transform: scale(.6); }
+.theme-switch.left .tk-r { opacity: 0; transform: scale(.6); }
+.theme-switch.left .tk-l { opacity: 1; transform: none; }
 .theme-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Тема: небесная дорожка днём, ночная — в тёмной; луна/солнце с поворотом. */
+.theme-switch.ts-theme { background: #D9E8F5; }
+.theme-switch.ts-theme.left { background: #2E3654; box-shadow: inset 0 1px 3px rgba(0,0,0,.45); }
+.ts-theme .ts-l { color: #8A97AC; }
+.ts-theme .ts-r { color: #C9A35A; }
+.ts-theme.left .theme-knob { background: #E9ECF5; }
+.ts-theme .tk-r { color: #E2A23B; }
+.ts-theme .tk-l { color: #4A5680; transform: rotate(-40deg) scale(.6); }
+.ts-theme.left .tk-r { transform: rotate(60deg) scale(.6); }
+/* Значки: нейтральная дорожка, выбранный значок — акцентным цветом. */
+.ts-icons .ts-ico { color: var(--text-3); }
+.ts-icons .tk-ico { color: #3A55A4; }
+:root[data-theme="dark"] .ts-icons .theme-knob { background: #E9ECF5; }
 
 /* Плавная смена темы. View Transitions: кроссфейд всего экрана; ползунок темы
    вынесен отдельно и показан «живым», чтобы бегунок ехал, а не растворялся. */
-.theme-vt .theme-switch { view-transition-name: theme-switch; }
+.theme-vt .theme-switch.ts-theme { view-transition-name: theme-switch; }
+.theme-vt .theme-switch.ts-icons { view-transition-name: icons-switch; }
 .theme-vt::view-transition-old(root), .theme-vt::view-transition-new(root) {
   animation-duration: var(--theme-fade, 500ms); animation-timing-function: ease-in-out; }
-.theme-vt::view-transition-old(theme-switch) { display: none; }
-.theme-vt::view-transition-new(theme-switch) { animation: none; }
-.theme-vt::view-transition-group(theme-switch) { animation: none; }
+.theme-vt::view-transition-old(theme-switch), .theme-vt::view-transition-old(icons-switch) { display: none; }
+.theme-vt::view-transition-new(theme-switch), .theme-vt::view-transition-new(icons-switch) { animation: none; }
+.theme-vt::view-transition-group(theme-switch), .theme-vt::view-transition-group(icons-switch) { animation: none; }
 /* Запасной путь без View Transitions: временно анимируем цвета у всего. */
 .theme-fading, .theme-fading *, .theme-fading *::before, .theme-fading *::after {
   transition-property: background-color, color, border-color, box-shadow, fill, stroke, outline-color !important;

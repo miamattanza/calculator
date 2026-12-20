@@ -66,26 +66,36 @@ export function renderSettings(root, rerenderApp) {
     rerenderApp();
   });
 
-  // Тема — ползунок: влево (луна) — тёмная, вправо (солнце) — светлая.
-  const themeSlider = themeSwitch(s.theme === 'dark' ? 'dark' : 'light', (v) => {
-    applyTheme(v, { animate: true });
-    // Сохранение вызывает перерисовку экрана — поэтому сохраняем, когда
-    // бегунок доехал и экран «перетёк» в новую тему, иначе анимация оборвётся.
-    clearTimeout(themeSaveTimer);
-    themeSaveTimer = setTimeout(() => store.setSetting('theme', v), THEME_FADE_MS + 60);
+  // Оформление — два одинаковых ползунка в одной строке.
+  // Тема: влево (луна) — тёмная, вправо (солнце) — светлая.
+  const themeSlider = slideSwitch({
+    value: s.theme === 'dark' ? 'left' : 'right', left: MOON_SVG, right: SUN_SVG, cls: 'ts-theme',
+    label: (side) => `${t('theme')}: ${t(side === 'left' ? 'theme_dark' : 'theme_light')}`,
+    onChange: (side) => {
+      const v = side === 'left' ? 'dark' : 'light';
+      applyTheme(v, { animate: true });
+      // Сохранение вызывает перерисовку экрана — поэтому сохраняем, когда
+      // бегунок доехал и экран «перетёк» в новую тему, иначе анимация оборвётся.
+      clearTimeout(themeSaveTimer);
+      themeSaveTimer = setTimeout(() => store.setSetting('theme', v), THEME_FADE_MS + 60);
+    },
   });
-
-  // Значки категорий без цветного квадрата — только рисунок цветом категории.
-  const plainToggle = toggle(!!s.iconsPlain, (checked) => {
-    applyIconsPlain(checked, { animate: true });
-    clearTimeout(plainSaveTimer);
-    plainSaveTimer = setTimeout(() => store.setSetting('iconsPlain', checked), ICON_FADE_MS + 60);
+  // Значки категорий: влево — в цветном квадрате, вправо — без фона (только
+  // рисунок цветом категории).
+  const iconsSlider = slideSwitch({
+    value: s.iconsPlain ? 'right' : 'left', left: ICON_TILE_SVG, right: ICON_PLAIN_SVG, cls: 'ts-icons',
+    label: () => t('icons_plain'),
+    onChange: (side) => {
+      const on = side === 'right';
+      applyIconsPlain(on, { animate: true });
+      clearTimeout(plainSaveTimer);
+      plainSaveTimer = setTimeout(() => store.setSetting('iconsPlain', on), ICON_FADE_MS + 60);
+    },
   });
 
   const themeGroup = el('.settings-group', {}, [
     settingRow(t('language'), langSelect),
-    settingRow(t('theme'), themeSlider),
-    settingRow(t('icons_plain'), plainToggle),
+    settingRow(t('theme'), el('.look-switches', {}, [themeSlider, iconsSlider])),
     el('.setting-hint', { text: t('icons_plain_hint') }),
   ]);
   root.appendChild(themeGroup);
@@ -941,24 +951,29 @@ export function openConverter() {
 const MOON_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z"/></svg>';
 const SUN_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.55 1.55M17.15 17.15l1.55 1.55M5.3 18.7l1.55-1.55M17.15 6.85l1.55-1.55"/></svg>';
 
-// Ползунок темы: луна слева (тёмная), солнце справа (светлая). Тап — переключает,
-// бегунок можно и перетащить пальцем — решает сторона, где его отпустили.
-function themeSwitch(value, onChange) {
+// Значки категорий: слева — в цветном квадрате, справа — только рисунок.
+const ICON_TILE_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path fill-rule="evenodd" d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zM12 6.2L6 11.6h1.8V17H11v-3.4h2V17h3.2v-5.4H18z"/></svg>';
+const ICON_PLAIN_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12 2.5L2.5 11h2.8v10h5v-5.3h3.4V21h5V11h2.8z"/></svg>';
+
+// Ползунок с двумя положениями (тема; значки): значки по краям дорожки, на
+// бегунке — значок выбранного положения. Тап — переключает, бегунок можно и
+// перетащить пальцем — решает сторона, где его отпустили. value: 'left'|'right'.
+function slideSwitch({ value, onChange, left, right, cls, label }) {
   const svg = (html) => { const s = el('span'); s.innerHTML = html; return s.firstChild; };
   const knob = el('span.theme-knob', {}, [
-    el('span.tk-ico.tk-moon', {}, [svg(MOON_SVG)]),
-    el('span.tk-ico.tk-sun', {}, [svg(SUN_SVG)]),
+    el('span.tk-ico.tk-l', {}, [svg(left)]),
+    el('span.tk-ico.tk-r', {}, [svg(right)]),
   ]);
-  const btn = el('button.theme-switch', { type: 'button', role: 'switch' }, [
-    el('span.ts-ico.ts-moon', {}, [svg(MOON_SVG)]),
-    el('span.ts-ico.ts-sun', {}, [svg(SUN_SVG)]),
+  const btn = el('button.theme-switch.' + cls, { type: 'button', role: 'switch' }, [
+    el('span.ts-ico.ts-l', {}, [svg(left)]),
+    el('span.ts-ico.ts-r', {}, [svg(right)]),
     knob,
   ]);
   let cur = value;
   const paint = () => {
-    btn.classList.toggle('dark', cur === 'dark');
-    btn.setAttribute('aria-checked', String(cur === 'light'));
-    btn.setAttribute('aria-label', `${t('theme')}: ${t(cur === 'dark' ? 'theme_dark' : 'theme_light')}`);
+    btn.classList.toggle('left', cur === 'left');
+    btn.setAttribute('aria-checked', String(cur === 'right'));
+    btn.setAttribute('aria-label', label(cur));
   };
   const set = (v) => {
     if (v === cur) return;
@@ -966,13 +981,15 @@ function themeSwitch(value, onChange) {
     if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) { /* нет вибро */ } }
     onChange(v);
   };
+  const flip = () => set(cur === 'left' ? 'right' : 'left');
   paint();
 
   // Перетаскивание бегунка.
   let drag = null;
   btn.addEventListener('pointerdown', (e) => {
     const r = btn.getBoundingClientRect(), k = knob.getBoundingClientRect();
-    drag = { x0: e.clientX, min: 0, max: r.width - k.width - 6, base: cur === 'dark' ? 0 : r.width - k.width - 6, moved: false };
+    const max = r.width - k.width - 6;
+    drag = { x0: e.clientX, max, base: cur === 'left' ? 0 : max, moved: false };
     try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ок */ }
   });
   btn.addEventListener('pointermove', (e) => {
@@ -981,26 +998,26 @@ function themeSwitch(value, onChange) {
     if (!drag.moved && Math.abs(dx) < 4) return;
     drag.moved = true;
     btn.classList.add('dragging');
-    const x = Math.max(drag.min, Math.min(drag.max, drag.base + dx));
+    const x = Math.max(0, Math.min(drag.max, drag.base + dx));
     knob.style.transform = `translateX(${x}px)`;
     drag.x = x;
   });
-  const end = (e, cancel) => {
+  const end = (cancel) => {
     if (!drag) return;
     const d = drag; drag = null;
     btn.classList.remove('dragging');
     knob.style.transform = '';
     if (cancel) return;
-    if (d.moved) set(d.x < d.max / 2 ? 'dark' : 'light');
-    else set(cur === 'dark' ? 'light' : 'dark');
+    if (d.moved) set(d.x < d.max / 2 ? 'left' : 'right');
+    else flip();
   };
-  btn.addEventListener('pointerup', (e) => end(e, false));
-  btn.addEventListener('pointercancel', (e) => end(e, true));
+  btn.addEventListener('pointerup', () => end(false));
+  btn.addEventListener('pointercancel', () => end(true));
   // Клавиатура (Enter/пробел дают click без pointer-событий).
-  btn.addEventListener('click', (e) => { if (e.detail === 0) set(cur === 'dark' ? 'light' : 'dark'); });
+  btn.addEventListener('click', (e) => { if (e.detail === 0) flip(); });
   btn.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowLeft') set('dark');
-    if (e.key === 'ArrowRight') set('light');
+    if (e.key === 'ArrowLeft') set('left');
+    if (e.key === 'ArrowRight') set('right');
   });
   return btn;
 }
