@@ -870,6 +870,30 @@ function evalTape(parts, tail) {
   return Math.round(nums.reduce((a, b) => a + b, 0) * 100) / 100;
 }
 
+function fixModeLabelWidth(label) {
+  const cs = getComputedStyle(label);
+  const probe = document.createElement('span');
+  probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${cs.font};letter-spacing:${cs.letterSpacing}`;
+  document.body.appendChild(probe);
+  let w = 0;
+  for (const k of ['expense', 'income']) { probe.textContent = t(k); w = Math.max(w, probe.getBoundingClientRect().width); }
+  probe.remove();
+  const after = getComputedStyle(label, '::after');
+  const chip = parseFloat(after.width) || 0;
+  const gap = parseFloat(cs.columnGap) || 0;
+  label.style.minWidth = Math.ceil(w + gap + chip) + 'px';
+}
+// Поворот экрана / смена ширины: шрифт заголовка может поменяться (узкий экран).
+let modeWidthResizeHooked = false;
+function hookModeLabelResize() {
+  if (modeWidthResizeHooked) return;
+  modeWidthResizeHooked = true;
+  window.addEventListener('resize', () => {
+    const l = document.getElementById('mode-label');
+    if (l && l.textContent) fixModeLabelWidth(l);
+  });
+}
+
 export function renderHome(root) {
   clear(root);
   root.classList.remove('fit-mode');
@@ -884,6 +908,10 @@ export function renderHome(root) {
   if (!suppressHeader) {
   const modeLabel = document.getElementById('mode-label');
   if (modeLabel) { modeLabel.textContent = isExpense ? t('expense') : t('income'); modeLabel.className = isExpense ? 'expense' : 'income'; }
+  // Ширина заголовка — по более длинному из «Расходы»/«Доходы» (+ стрелка):
+  // слово прижато влево, а баланс, кольцо и настройки справа стоят на месте
+  // при смене окна (и при свайпе).
+  if (modeLabel) { fixModeLabelWidth(modeLabel); hookModeLabelResize(); }
   const headBalance = document.getElementById('head-balance');
   if (headBalance) {
     headBalance.style.display = '';
@@ -910,14 +938,22 @@ export function renderHome(root) {
       const v = headBalance.querySelector('.hb-value');
       if (!hdr || !v || !headBalance.isConnected) return;
       v.style.fontSize = '';
+      // «Не помещается» — правая кнопка заходит в правый отступ шапки.
+      const padR = parseFloat(getComputedStyle(hdr).paddingRight) || 0;
+      const lastBtn = document.getElementById('settings-btn');
+      const over = () => {
+        const edge = hdr.getBoundingClientRect().right - padR + 0.5;
+        const r = (lastBtn && lastBtn.offsetParent ? lastBtn : headBalance).getBoundingClientRect().right;
+        return r > edge || hdr.scrollWidth > hdr.clientWidth + 0.5;
+      };
       const shrink = () => {
         let fs = parseFloat(getComputedStyle(v).fontSize) || 15;
-        while (hdr.scrollWidth > hdr.clientWidth + 0.5 && fs > 11) { fs -= 0.5; v.style.fontSize = fs + 'px'; }
+        while (over() && fs > 11) { fs -= 0.5; v.style.fontSize = fs + 'px'; }
       };
       v.textContent = money(Math.round(store.currentBalance()), base);
       shrink();
       // Даже мелким шрифтом не помещается (десятки миллионов) — тысячи с «К».
-      if (hdr.scrollWidth > hdr.clientWidth + 0.5) {
+      if (over()) {
         v.style.fontSize = '';
         v.textContent = compactMoney(Math.round(store.currentBalance()), base, t('thousand_k'));
         shrink();

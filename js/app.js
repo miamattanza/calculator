@@ -52,7 +52,7 @@ function renderSection() {
   // Шапка с балансом/меткой окна, сигнал лимита и иконка Аналитики — на «Обзоре».
   if (!onHome) {
     content.classList.remove('fit-mode');
-    if (modeLabel) { modeLabel.textContent = ''; modeLabel.className = ''; }
+    if (modeLabel) { modeLabel.textContent = ''; modeLabel.className = ''; modeLabel.style.minWidth = ''; }
     if (headBalance) { headBalance.textContent = ''; headBalance.style.display = 'none'; }
     if (budgetRing) { clear(budgetRing); budgetRing.style.display = 'none'; }
   }

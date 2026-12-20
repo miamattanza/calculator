@@ -155,7 +155,7 @@ input, select { font-family: inherit; font-size: 17px; color: var(--text); }
 }
 body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 #menu-btn {
-  width: 42px; height: 42px; border-radius: 12px; background: var(--fill);
+  width: 40px; height: 40px; border-radius: 12px; background: var(--fill);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
 }
 #menu-btn:active { background: var(--fill-2); }
@@ -164,7 +164,7 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 #back-btn:active { background: var(--fill-2); }
 #menu-btn span { display: block; width: 18px; height: 2px; border-radius: 2px; background: var(--text); }
 /* «Расходы ⌄»: обычные буквы, тёмный текст, стрелка — тап открывает выбор окна. */
-#header #mode-label { margin-inline-start: 12px; font-size: 21px; font-weight: 700; letter-spacing: -0.3px; color: var(--text);
+#header #mode-label { margin-inline-start: 10px; font-size: 20px; font-weight: 700; letter-spacing: -0.3px; color: var(--text);
   display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 /* Стрелка — аккуратный скруглённый шеврон в маленьком круглом значке (как у
    выпадающих кнопок iOS); при открытом меню переворачивается. */
@@ -180,22 +180,22 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 .mode-dot.expense { background: var(--accent); }
 .mode-dot.income { background: var(--green); }
 
-/* Между «Расходы ⌄» и балансом — всегда хотя бы 10px. */
-#head-spacer { flex: 1; min-width: 10px; }
+/* Между «Расходы ⌄» и балансом — всегда хотя бы 8px. */
+#head-spacer { flex: 1; min-width: 8px; }
 /* Кнопки, заголовок, баланс и кольцо не сплющиваются; длинный баланс
    вместо этого чуть уменьшает шрифт (см. fitHeadBalance). */
 #menu-btn, #back-btn, #mode-label, #head-balance, #budget-ring, #settings-btn { flex-shrink: 0; }
 /* Баланс: без рамки, на мягкой заливке; подпись обычными буквами. */
 #head-balance {
   display: flex; flex-direction: column; align-items: center; gap: 1px;
-  padding: 5px 11px; border-radius: 12px; background: var(--fill-soft);
+  padding: 5px 9px; border-radius: 12px; background: var(--fill-soft);
   line-height: 1.1; margin-inline-end: 6px;
 }
 .hb-label { font-size: 11px; font-weight: 500; color: var(--text-3); }
 .hb-value { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #head-balance.tappable { cursor: pointer; }
 #head-balance.tappable:active { background: var(--fill-2); transform: scale(0.97); }
-#settings-btn { width: 42px; height: 42px; border-radius: 12px; background: var(--fill); display: flex; align-items: center; justify-content: center; font-size: 18px; color: var(--text-2); }
+#settings-btn { width: 40px; height: 40px; border-radius: 12px; background: var(--fill); display: flex; align-items: center; justify-content: center; font-size: 18px; color: var(--text-2); }
 #settings-btn:active { background: var(--fill-2); }
 .gear-icon { width: 21px; height: 21px; display: block; }
 /* Узкие экраны (iPhone SE): шапка плотнее, чтобы «Расходы ⌄» не касался баланса.
@@ -1356,7 +1356,7 @@ body.reordering .cat-viewport {
 .range { width: 100%; accent-color: var(--accent); height: 28px; }
 
 /* ---- Сигнал лимита в шапке ---- */
-#budget-ring { display: flex; align-items: center; justify-content: center; margin-inline-start: 0; margin-inline-end: 6px; padding: 0; background: none; width: 34px; height: 34px; position: relative; cursor: pointer; }
+#budget-ring { display: flex; align-items: center; justify-content: center; margin-inline-start: 0; margin-inline-end: 6px; padding: 0; background: none; width: 32px; height: 32px; position: relative; cursor: pointer; }
 #budget-ring .budget-ring-svg { width: 100%; height: 100%; }
 @media (max-width: 374px) { #budget-ring { margin-inline-end: 5px; width: 28px; height: 28px; } }
 /* Лимит не задан: серый пунктирный кружок с «+» (без подписи). */
