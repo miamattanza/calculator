@@ -474,7 +474,10 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 .hist-total-box.on .hist-total-sum { color: var(--accent); }
 /* Невидимые суммы-«призраки» держат ширину блока постоянной. */
 .hts-ghost { visibility: hidden; }
-.hist-total-box.has-switch { gap: 8px; padding: 4px 12px 4px 10px; }
+/* С переключателем валют: сумма слева (прижата к левому краю окошка),
+   переключатель справа — палец правой руки не закрывает сумму. */
+.hist-total-box.has-switch { gap: 10px; padding: 4px 10px 4px 13px; }
+.hist-total-box.has-switch .hist-total-sum { order: -1; justify-items: start; }
 .mini-hist-left { flex: 1 1 auto; overflow: hidden; }
 .mini-hist-head .mini-hist-title, .mini-hist-head .mini-hist-month { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hist-head-right { align-items: center; }
