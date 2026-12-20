@@ -7,13 +7,20 @@ import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { el, clear, sheet, field, segmented, toast, confirmDialog, toggle, catIcon } from '../dom.js';
 import { money, formatDate, dateISO, CURRENCIES } from '../format.js';
-import { recBadge, seriesRule, REC_SVG } from './transactions.js';
+import { recBadge, seriesRule, REC_SVG, REC_PERIODS } from './transactions.js';
 
 const fmtShort = (iso) => formatDate(iso, { day: 'numeric', month: 'short' });
 
 export function renderRecurring(root) {
   clear(root);
   root.appendChild(el('.screen-title', { text: t('tab_recurring') }));
+  // Скрывать запланированные: в истории не видны платежи, до которых больше
+  // суток (накануне и в день платежа — видны и мигают, как обычно).
+  const hideToggle = toggle(!!store.getState().settings.hidePlanned, (v) => { store.setSetting('hidePlanned', v); });
+  root.appendChild(el('.settings-group', {}, [
+    el('.setting-row', {}, [el('.setting-label', { text: t('hide_planned') }), hideToggle]),
+  ]));
+  root.appendChild(el('.setting-hint.rec-hint', { text: t('hide_planned_hint') }));
   const list = store.seriesList();
   if (!list.length) {
     root.appendChild(el('.rec-empty', {}, [
@@ -106,7 +113,7 @@ export function openSeriesForm(existing) {
   const periodChips = el('.rec-chips.always');
   const renderChips = () => {
     clear(periodChips);
-    for (const [v, key] of [['week', 'rec_week'], ['month', 'rec_month'], ['year', 'rec_year']]) {
+    for (const [v, key] of REC_PERIODS) {
       periodChips.appendChild(el('button.rec-chip' + (v === model.period ? '.on' : ''), {
         type: 'button', text: t(key), onClick: () => { model.period = v; renderChips(); renderRule(); },
       }));

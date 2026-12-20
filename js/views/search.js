@@ -6,7 +6,7 @@ import { t } from '../i18n.js';
 import { el, clear, sheet, field, rowCols, catIcon, toggle } from '../dom.js';
 import { money, signedMoney, CURRENCIES, dateISO, daysBetween } from '../format.js';
 import { daysWord } from './forecast.js';
-import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, pendingClass, FOLD_CHEVRON } from './transactions.js';
+import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, noteAndPending, pendingClass, FOLD_CHEVRON } from './transactions.js';
 
 export function openSearch(initial = {}) {
   const base = store.baseCurrency();
@@ -252,7 +252,8 @@ export function openSearch(initial = {}) {
   function run(opts = {}) {
     // «Не учитывать избранное» не прячет операции: они остаются в списке
     // полупрозрачными, но в итог, счётчик и суммы дней не входят.
-    const list = store.searchTransactions({ ...f, noFav: false });
+    // Скрытые запланированные («Скрыть» / «Скрывать запланированные») — не показываем.
+    const list = store.searchTransactions({ ...f, noFav: false }).filter((x) => !store.isPlannedHidden(x));
     const counted = f.noFav ? list.filter((x) => !x.fav) : list;
     // Запланированные (ещё не подтверждённые) операции видны в списке, но в
     // итог и среднее за день не входят — как и в балансе.
@@ -367,8 +368,7 @@ export function openSearch(initial = {}) {
       catIcon(cat, 'trx-icon'),
       el('.trx-main', {}, [
         el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
-        trx.note ? el('.trx-note', { text: trx.note }) : null,
-        pendingNode(trx),
+        ...noteAndPending(trx),
       ]),
       trxAmountNode(trx),
     ]);

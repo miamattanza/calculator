@@ -15,9 +15,11 @@ export const REC_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" fill="no
 export const recBadge = () => el('span.rec-badge', { html: REC_SVG, title: t('rec_badge') });
 export const recIcon = (size = 13) => el('span.rec-ic', { html: REC_SVG.replace('width="12" height="12"', `width="${size}" height="${size}"`) });
 // «Каждый месяц», «Каждую неделю», «Каждый год».
-export const recEvery = (period) => t(period === 'week' ? 'rec_every_week' : period === 'year' ? 'rec_every_year' : 'rec_every_month');
+export const recEvery = (period) => t(period === 'day' ? 'rec_every_day' : period === 'week' ? 'rec_every_week' : period === 'year' ? 'rec_every_year' : 'rec_every_month');
+export const REC_PERIODS = [['day', 'rec_day'], ['week', 'rec_week'], ['month', 'rec_month'], ['year', 'rec_year']];
 // Правило серии: «Каждый месяц, 21-го» / «Каждую неделю, пятница» / «Каждый год, 21 дек.».
 export function seriesRule(sr, iso = sr.anchor || sr.nextDate) {
+  if (sr.period === 'day') return recEvery('day');
   if (sr.period === 'week') return recEvery('week') + ', ' + new Date(iso + 'T00:00:00').toLocaleDateString(locale(), { weekday: 'long' });
   if (sr.period === 'year') return recEvery('year') + ', ' + formatDate(iso, { day: 'numeric', month: 'short' });
   return recEvery('month') + ', ' + t('rec_on_day', { d: Number(String(iso).slice(8, 10)) });
@@ -285,7 +287,7 @@ export function openTransactionForm(existing, opts = {}) {
   let repPeriod = series0 ? series0.period : 'month';
   const repSub = el('.rec-sub');
   const repChips = el('.rec-chips');
-  const periods = [['week', 'rec_week'], ['month', 'rec_month'], ['year', 'rec_year']];
+  const periods = REC_PERIODS;
   const renderRep = () => {
     repBox.classList.toggle('on', repOn);
     clear(repChips);
@@ -914,7 +916,7 @@ function animateRowOut(wrap) {
   return new Promise((resolve) => {
     if (!wrap || !wrap.isConnected || !wrap.offsetHeight || reducedMotion()) { resolve(); return; }
     const content = wrap.querySelector('.swipe-content');
-    const side = [...wrap.querySelectorAll('.swipe-del, .swipe-comment')];
+    const side = [...wrap.querySelectorAll('.swipe-actions, .swipe-comment')];
     const group = wrap.parentElement;
     const solo = !!(group && group.classList.contains('trx-group') && group.children.length === 1);
     const prev = solo ? group.previousElementSibling : null;
@@ -1355,8 +1357,24 @@ export function renderHome(root) {
       amountEl.classList.remove('collapsing');
     }, 180);
   };
-  ['1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach((n) =>
-    keypad.appendChild(el('button.key', { type: 'button', text: n, onClick: () => pressDigit(n) })));
+  // Клавиши 1–3 — двусторонние: если сумма уже набрана и плитку категории
+  // «взяли» долгим нажатием, они переворачиваются в «Ежедневно / Еженедельно /
+  // Ежемесячно». Плитка, брошенная на одну из них, записывает операцию и сразу
+  // включает повтор. (Подпись тыльной стороны — через CSS, textContent = цифра.)
+  const REC_KEYS = { 1: 'day', 2: 'week', 3: 'month' };
+  const recKeys = [];
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach((n) => {
+    const per = REC_KEYS[n];
+    if (!per) { keypad.appendChild(el('button.key', { type: 'button', text: n, onClick: () => pressDigit(n) })); return; }
+    const key = el('button.key.key-rec', { type: 'button', 'aria-label': n, dataset: { rec: per }, onClick: () => pressDigit(n) }, [
+      el('.key0-inner', {}, [
+        el('.key0-front', { text: n }),
+        el('.key0-back.key-rec-back', { 'aria-hidden': 'true', dataset: { label: t('rec_lbl_' + per) } }, [recIcon(15)]),
+      ]),
+    ]);
+    recKeys.push(key);
+    keypad.appendChild(key);
+  });
   // Клавиша «.»: короткий тап — десятичная точка; долгое нажатие — конвертер
   // валют. Значок ⇄ в углу подсказывает, что у кнопки есть второе действие.
   const dotKey = el('button.key.key-dot', { type: 'button', text: '.', 'aria-label': '.' });
@@ -1393,7 +1411,7 @@ export function renderHome(root) {
   attachHold(delKey, del, fastDelete, 400);   // тап — минус цифра; удержание 0.4с — очистить всё
   keypad.appendChild(delKey);
 
-  const commit = async (categoryId) => {
+  const commit = async (categoryId, opts = {}) => {
     const tail = entryDigits ? (parseFloat(entryDigits) || 0) : null;
     const v = evalTape(sumParts, tail);   // «лента» с учётом × перед +
     if (v <= 0) { amountEl.classList.add('shake'); setTimeout(() => amountEl.classList.remove('shake'), 400); return false; }
@@ -1410,8 +1428,14 @@ export function renderHome(root) {
     if (rate == null) { cur = base; rate = 1; }
     const saved = await store.saveTransaction({ type: homeMode, amount: v, currency: cur, rate, categoryId, date: dateISO(), note: '' });
     // saveTransaction → подписка → renderHome (табло сбрасывается, история обновляется)
-    // Похоже на ежемесячный платёж (был месяц назад) — предложим повтор.
-    setTimeout(() => maybeSuggestSeries(saved), 700);
+    if (opts.period) {
+      // Плитку бросили на «Ежедневно / Еженедельно / Ежемесячно» — сразу повтор.
+      const sr = await store.makeSeriesFromTrx(saved, opts.period);
+      toast(t('rec_on_toast', { date: formatDate(sr.nextDate, { day: 'numeric', month: 'short' }) }));
+    } else {
+      // Похоже на ежемесячный платёж (был месяц назад) — предложим повтор.
+      setTimeout(() => maybeSuggestSeries(saved), 700);
+    }
     return true;
   };
 
@@ -1446,6 +1470,8 @@ export function renderHome(root) {
   // открывается (.trash-over), при выходе — крышка захлопывается и клавиша
   // разворачивается обратно.
   const enterReorder = () => {
+    // Сумма набрана — клавиши 1–3 станут целями повтора.
+    keypad.classList.toggle('rec-drop', !!(entryDigits || sumParts.length));
     document.body.classList.add('reordering');
     requestAnimationFrame(() => reorderDim.classList.add('on'));
   };
@@ -1456,6 +1482,13 @@ export function renderHome(root) {
     zeroKey.style.removeProperty('--trash-red');
     delKey.classList.remove('edit-over');
     delKey.style.removeProperty('--edit-hot');
+    keypad.classList.remove('rec-drop');
+    recKeys.forEach((k) => k.classList.remove('rec-over'));
+  };
+  const overRec = (x, y) => {
+    if (!document.body.classList.contains('reordering') || !keypad.classList.contains('rec-drop')) return null;
+    const pad = 4;
+    return recKeys.find((k) => { const r = k.getBoundingClientRect(); return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad; }) || null;
   };
   const overEdit = (x, y) => {
     if (!document.body.classList.contains('reordering')) return false;
@@ -1567,11 +1600,15 @@ export function renderHome(root) {
       catViewport.querySelectorAll('.cat-chip.drop-target').forEach((x) => x.classList.remove('drop-target'));
       zeroKey.classList.remove('trash-over');
       delKey.classList.remove('edit-over');
+      recKeys.forEach((k) => k.classList.remove('rec-over'));
     };
-    // Что под пальцем: корзина / другая плитка (обмен) / пустая ячейка (в конец).
+    // Что под пальцем: корзина / карандаш / повтор (1–3) / другая плитка
+    // (обмен) / пустая ячейка (в конец).
     const resolveDrop = (x, y) => {
       if (overTrash(x, y)) return { kind: 'trash' };
       if (overEdit(x, y)) return { kind: 'edit' };
+      const rk = overRec(x, y);
+      if (rk) return { kind: 'rec', el: rk, period: rk.dataset.rec };
       const e = document.elementFromPoint(x, y);
       const c = e && e.closest && e.closest('.cat-chip');
       if (!c || c === chip) return null;
@@ -1585,6 +1622,7 @@ export function renderHome(root) {
       if (!d) return null;
       if (d.kind === 'trash') zeroKey.classList.add('trash-over');
       else if (d.kind === 'edit') delKey.classList.add('edit-over');
+      else if (d.kind === 'rec') d.el.classList.add('rec-over');
       else d.el.classList.add('drop-target');
       return d;
     };
@@ -1671,7 +1709,7 @@ export function renderHome(root) {
       lastX = x; lastY = y;
       setPos(false);
       const d = highlight(x, y);
-      if (d && (d.kind === 'trash' || d.kind === 'edit')) clearEdge(); else armEdge();
+      if (d && (d.kind === 'trash' || d.kind === 'edit' || d.kind === 'rec')) clearEdge(); else armEdge();
     };
     const up = (x, y) => {
       clearTimeout(timer); clearEdge(); cancelAnimationFrame(revealRaf);
@@ -1681,7 +1719,11 @@ export function renderHome(root) {
         removeGhost();
         exitReorder();
         dragging = false; setTimeout(() => { dragActive = false; }, 60);
-        if (d && d.kind === 'trash') handleTrash(cat);
+        if (d && d.kind === 'rec') {
+          const r = (chip.querySelector('.cat-emoji') || chip).getBoundingClientRect();
+          commit(cat.id, { period: d.period }).then((ok) => { if (ok) flashSaved(r, cat.id); });
+        }
+        else if (d && d.kind === 'trash') handleTrash(cat);
         else if (d && d.kind === 'edit') openCategoryEditor(cat, () => {});
         else if (d && d.kind === 'chip') store.reorderCategorySwap(homeMode, cat.id, d.el.dataset.catId);
         else if (d && d.kind === 'empty') store.moveCategoryToSlot(homeMode, cat.id, parseInt(d.el.dataset.slot, 10) || 0);
@@ -1805,7 +1847,7 @@ export function renderHome(root) {
   // --- Мини-история. Число строк управляется настройкой «Подгонять историю
   // под экран»: ВКЛ — сколько помещается до низа экрана; ВЫКЛ — до «Максимум
   // строк» (список прокручивается). ---
-  const list = store.sortedTransactions().filter((x) => !split || x.type === homeMode);
+  const list = store.sortedTransactions().filter((x) => (!split || x.type === homeMode) && !store.isPlannedHidden(x));
   const fit = settings.fitHistory !== false;
   const maxRows = Math.max(1, parseInt(settings.maxRows, 10) || 10);
   const histWrap = el('.mini-hist');
@@ -2000,8 +2042,7 @@ function renderRow(trx, base) {
     iconNode,
     el('.trx-main', {}, [
       el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
-      trx.note ? el('.trx-note', { text: trx.note }) : null,
-      pendingNode(trx),
+      ...noteAndPending(trx),
     ]),
     trxAmountNode(trx),
   ]);
@@ -2022,10 +2063,18 @@ let closeOpenSwipe = null;
 // не делает, чтобы исключить случайные нажатия. Никаких всплывающих окон.
 export function wrapSwipeRow(content, trx) {
   content.classList.add('swipe-content');
-  const del = el('button.swipe-del', { type: 'button', text: t('delete') });
+  const delBtn = el('button.swipe-del', { type: 'button', text: t('delete') });
+  // Будущая запланированная — рядом с «Удалить» кнопка «Скрыть» (до её дня).
+  const canHide = !!trx.pending && trx.date > dateISO();
+  const hideBtn = canHide ? el('button.swipe-hide', { type: 'button', text: t('hide_planned_btn') }) : null;
+  const del = el('.swipe-actions', {}, [hideBtn, delBtn]);
   const noteInput = el('input.swipe-note-input', { type: 'text', placeholder: t('note_ph'), value: trx.note || '' });
   const comment = el('.swipe-comment', {}, [noteInput]);
   const wrap = el('.swipe-wrap', { dataset: { trxId: String(trx.id) } }, [comment, del, content]);
+  // Показана «на несколько секунд» (только что создана, а запланированные
+  // скрываются) — по истечении уходит той же анимацией, что и удаление.
+  const hideAt = store.plannedHideAt(trx);
+  if (hideAt) setTimeout(() => { if (wrap.isConnected) animateRowOut(wrap).then(() => store.refresh()); }, hideAt - Date.now());
   // «Не учитывать избранное» включено — избранная операция полупрозрачная.
   if (trx.fav && store.getState().settings.histNoFav) wrap.classList.add('fav-excluded');
 
@@ -2087,7 +2136,13 @@ export function wrapSwipeRow(content, trx) {
   const openDel = () => { if (closeOpenSwipe && closeOpenSwipe !== closeFn) closeOpenSwipe(); openState = -1; anim(SPRING); place(-DEL_W); closeOpenSwipe = closeFn; };
   const openComment = () => { if (closeOpenSwipe && closeOpenSwipe !== closeFn) closeOpenSwipe(); openState = 1; anim(SPRING); place(COMMENT_W); closeOpenSwipe = closeFn; setTimeout(() => noteInput.focus(), 220); };
 
-  del.addEventListener('click', async (e) => { e.stopPropagation(); await deleteTrxFlow(trx); });
+  delBtn.addEventListener('click', async (e) => { e.stopPropagation(); await deleteTrxFlow(trx); });
+  if (hideBtn) hideBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    await animateRowOut(wrap);
+    await store.hidePlanned(trx.id);
+    toast(t('hidden_planned_toast'));
+  });
   noteInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { noteInput.blur(); closeFn(); } });
 
   // Демо-хук для онбординга: двигать плашку и читать ширины «Удалить»/«Комментарий»
@@ -2119,7 +2174,7 @@ export function wrapSwipeRow(content, trx) {
     // Долгое нажатие → редактирование только для закрытой строки. Когда открыт
     // комментарий, касание поля ввода/кнопки не должно запускать таймер (чтобы
     // можно было спокойно печатать), но обратный свайп по всей плашке — закрывал.
-    const interactive = !!(target && target.closest && target.closest('.swipe-note-input, .swipe-del'));
+    const interactive = !!(target && target.closest && target.closest('.swipe-note-input, .swipe-actions'));
     if (openState === 0 && !interactive) {
       longTimer = setTimeout(() => { longFired = true; dragging = false; closeFn(); openTransactionForm(trx); }, 500);
     }
@@ -2252,16 +2307,21 @@ export function pendingClass(trx) {
 
 // Строка-пометка под названием: «Запланировано · Завтра»; когда день настал —
 // кнопка «✓ Записать».
+// Строка под названием: заметка и, у будущего регулярного платежа, обратный
+// отсчёт в той же строке («Мегафон · через 31 день») — высота как у остальных.
+export function noteAndPending(trx) {
+  const n = trx.pending ? daysBetween(trx.date, dateISO()) : 0;
+  if (trx.pending && n < 0 && store.seriesById(trx.seriesId)) {
+    const left = relDayText(n).toLocaleLowerCase(locale());
+    return [el('.trx-note.rec-note', { text: trx.note ? trx.note + ' · ' + left : left })];
+  }
+  return [trx.note ? el('.trx-note', { text: trx.note }) : null, pendingNode(trx)];
+}
+
 export function pendingNode(trx) {
   if (!trx.pending) return null;
   const n = daysBetween(trx.date, dateISO());
-  const series = store.seriesById(trx.seriesId);
-  if (n < 0 && series) {
-    return el('.trx-pending', {}, [
-      el('span.rec-txt', {}, [recIcon(13), el('span', { text: recEvery(series.period) })]),
-      el('span', { text: ' · ' + relDayText(n).toLocaleLowerCase(locale()) }),
-    ]);
-  }
+  if (n < 0 && store.seriesById(trx.seriesId)) return null;   // отсчёт — в строке заметки
   if (n < 0) {
     return el('.trx-pending', {}, [
       el('span.trx-pending-ic', { 'aria-hidden': 'true', text: '🕓' }),

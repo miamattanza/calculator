@@ -448,7 +448,12 @@ export async function saveTransaction(data) {
   // пользователь не подтвердит её («Записать»). Пересчитываем, только когда
   // дата передана (частичные правки — заметка, избранное — признак не трогают).
   if (data.date !== undefined) {
-    if (trx.date > dateISO()) trx.pending = true; else delete trx.pending;
+    if (trx.date > dateISO()) {
+      // Стала (или осталась) запланированной — момент «показа»: даже при
+      // скрытии запланированных она видна несколько секунд (см. isPlannedHidden).
+      if (!existing || !existing.pending || existing.date !== trx.date) trx.revealAt = Date.now();
+      trx.pending = true;
+    } else { delete trx.pending; delete trx.hideUntilDue; delete trx.revealAt; }
   }
   await db.put('transactions', trx);
   // Первая собственная запись — запоминаем дату один раз (отсчёт для прогноза).
@@ -565,9 +570,40 @@ export async function postponePending(id) {
   emit();
 }
 
+// ---- Скрытые запланированные --------------------------------------------
+// «Скрыть» в свайпе (hideUntilDue) прячет запланированную операцию до её дня;
+// галочка «Скрывать запланированные» — все, до которых больше суток (накануне
+// и в день платежа они видны). Только что созданная видна PLANNED_REVEAL_MS,
+// затем уходит анимацией.
+export const PLANNED_REVEAL_MS = 3500;
+function plannedHideRule(x) {
+  if (!x || !x.pending) return false;
+  const today = dateISO();
+  if (x.date <= today) return false;
+  return !!x.hideUntilDue || (!!state.settings.hidePlanned && x.date > addDays(today, 1));
+}
+export function isPlannedHidden(x, now = Date.now()) {
+  if (!plannedHideRule(x)) return false;
+  return !(x.revealAt && now - x.revealAt < PLANNED_REVEAL_MS);
+}
+// Когда показанную «на секунду» запланированную пора спрятать (0 — не нужно).
+export function plannedHideAt(x) {
+  if (!plannedHideRule(x) || !x.revealAt) return 0;
+  const at = x.revealAt + PLANNED_REVEAL_MS;
+  return at > Date.now() ? at : 0;
+}
+export async function hidePlanned(id) {
+  const x = state.transactions.find((y) => y.id === id);
+  if (!x) return;
+  x.hideUntilDue = true; delete x.revealAt;
+  await db.put('transactions', x);
+  emit();
+}
+export function refresh() { emit(); }
+
 // ---- Регулярные платежи (серии) -----------------------------------------
 // Серия — «шаблон» повторяющейся операции: { id, type, categoryId, amount,
-// currency, rate, note, period: 'week'|'month'|'year', anchor, nextDate,
+// currency, rate, note, period: 'day'|'week'|'month'|'year', anchor, nextDate,
 // paused }. anchor — исходная дата (её число месяца сохраняется: платёж 31-го
 // в коротком месяце — в последний день). За день до nextDate создаётся обычная
 // запланированная операция с seriesId: бледная «завтра», в свой день — мигает и
@@ -583,6 +619,7 @@ export function categoryHasSeries(catId) { return seriesList().some((x) => x.cat
 const daysInMonth = (y, m) => new Date(y, m + 1, 0).getDate();
 // Следующая дата серии после iso.
 export function stepSeriesDate(iso, period, anchor) {
+  if (period === 'day') return addDays(iso, 1);
   if (period === 'week') return addDays(iso, 7);
   const d = new Date(iso + 'T00:00:00');
   const aDay = Number(String(anchor || iso).slice(8, 10)) || d.getDate();
@@ -741,9 +778,9 @@ export async function markSuggestAsked(trx, never = false) {
   }
 }
 
-// Сумма в месяц по действующим сериям (в основной валюте): неделя ×52/12, год /12.
+// Сумма в месяц по действующим сериям (в основной валюте): день ×365/12, неделя ×52/12, год /12.
 export function seriesMonthly(type) {
-  const k = { week: 52 / 12, month: 1, year: 1 / 12 };
+  const k = { day: 365 / 12, week: 52 / 12, month: 1, year: 1 / 12 };
   let sum = 0;
   for (const sr of seriesList()) {
     if (sr.paused || sr.type !== type) continue;
