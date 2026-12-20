@@ -151,9 +151,29 @@ function applyDir() {
   document.documentElement.dir = dir();
 }
 
+// Название значка на домашнем экране — на языке приложения. Android берёт его
+// из манифеста, iOS — из apple-mobile-web-app-title: подменяем оба при каждой
+// смене языка. Пока язык не выбран (первый запуск) — по языку системы.
+function applyInstallLang() {
+  const s = store.getState().settings;
+  const langs = availableLangs();
+  let lang = s.langChosen ? s.language : null;
+  if (!lang) {
+    const nav = (navigator.languages || [navigator.language]).map((l) => String(l || '').slice(0, 2).toLowerCase());
+    lang = nav.find((l) => langs.includes(l)) || 'en';
+  }
+  if (!langs.includes(lang)) lang = 'ru';
+  const link = document.querySelector('link[rel="manifest"]');
+  const href = `manifest.${lang}.webmanifest`;
+  if (link && link.getAttribute('href') !== href) link.setAttribute('href', href);
+  const apple = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+  if (apple) apple.setAttribute('content', t('app_name'));
+}
+
 function rerenderAll() {
   document.title = t('app_name');
   applyDir();
+  applyInstallLang();
   renderSection();
 }
 
