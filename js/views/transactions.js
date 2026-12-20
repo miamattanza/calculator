@@ -1019,7 +1019,10 @@ export function renderHome(root) {
 
   // --- Табло суммы ---
   const amountEl = el('.entry-amount');
-  const tapeEl = el('.entry-tape', { 'aria-hidden': 'true' });   // «лента» слагаемых (кнопка +)
+  // «Лента» слагаемых (кнопка +): на всю ширину, прижата вправо — конец
+  // (набираемое число и итог) виден всегда, начало уходит за левый край.
+  const tapeText = el('span.entry-tape-text');
+  const tapeEl = el('.entry-tape', { 'aria-hidden': 'true' }, [tapeText]);
   // Валюта ввода — барабан рядом с суммой: по умолчанию текущая («ходовая»);
   // свайп вверх/вниз (или тап) выбирает другую валюту для ЭТОЙ записи. После
   // записи барабан возвращается к текущей валюте.
@@ -1043,12 +1046,13 @@ export function renderHome(root) {
       const tail = entryDigits ? ' ' + dispOf(entryDigits) : '';
       const total = entryDigits && parseFloat(entryDigits) > 0 ? ' = ' + fmtNum(evalTape(sumParts, parseFloat(entryDigits))) : '';
       const full = expr + tail + total;
-      // Длинное выражение: видимым остаётся конец (набираемое число и итог).
-      tapeEl.textContent = full.length > 36 ? '…' + full.slice(-35) : full;
+      tapeText.textContent = full;
       tapeEl.classList.add('show');
+      // Не помещается — начало уходит влево под мягкое затухание у края.
+      tapeEl.classList.toggle('over', tapeText.offsetWidth > tapeEl.clientWidth);
     } else {
-      tapeEl.textContent = '';
-      tapeEl.classList.remove('show');
+      tapeText.textContent = '';
+      tapeEl.classList.remove('show', 'over');
     }
   };
   // Число так, как его набирают: разряды + десятичный разделитель (в т.ч. «2,»).
