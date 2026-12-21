@@ -1705,6 +1705,9 @@ body.modal-open { overflow: hidden; }
 .rec-count-num::placeholder { color: var(--text-3); font-weight: 500; }
 /* Выбор категории в форме — карусель как на главном. */
 .cat-pager.cat-picker { margin-top: 0; }
+/* Запас под кольцо выбранной плитки (иначе обрезается краем окна карусели);
+   меньше зазора между страницами — соседняя страница не видна. */
+.cat-picker .cat-viewport { padding: 6px; margin: -6px; }
 .cat-picker .cat-dot { cursor: pointer; }
 .rec-list .trx-note { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; }
 

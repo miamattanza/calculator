@@ -85,7 +85,11 @@ export function openTransactionForm(existing, opts = {}) {
   const typeSeg = segmented([
     { value: 'expense', label: t('expense') },
     { value: 'income', label: t('income') },
-  ], model.type, (v) => { model.type = v; renderCategories(); });
+  ], model.type, (v) => {
+    model.type = v;
+    if (model.categoryId && !store.categoriesByType(v).some((c) => c.id === model.categoryId)) model.categoryId = null;
+    picker.setType(v);
+  });
 
   // Сумма
   const amountInput = el('input.amount-input', {
@@ -164,31 +168,14 @@ export function openTransactionForm(existing, opts = {}) {
     openRateDialog(code, (ok) => { if (ok) applyCurrency(code); else currencySelect.value = prevCurrency; });
   });
 
-  // Категории
-  const catGrid = el('.cat-grid');
-  function renderCategories() {
-    clear(catGrid);
-    const cats = store.categoriesByType(model.type);
-    // Если операция принадлежит архивной категории — добавляем её в список, чтобы
-    // при редактировании не потерять привязку (иначе её бы не было среди активных).
-    const curCat = model.categoryId ? store.categoryById(model.categoryId) : null;
-    if (curCat && curCat.type === model.type && !cats.some((c) => c.id === curCat.id)) cats.unshift(curCat);
-    if (model.categoryId && !cats.some((c) => c.id === model.categoryId)) model.categoryId = null;
-    for (const c of cats) {
-      const chip = el('button.cat-chip', {
-        type: 'button',
-        class: c.id === model.categoryId ? 'active' : '',
-        style: { '--chip': c.color },
-        onClick: () => {
-          model.categoryId = c.id;
-          catGrid.querySelectorAll('.cat-chip').forEach((x) => x.classList.remove('active'));
-          chip.classList.add('active');
-        },
-      }, [catIcon(c), el('.cat-name', { text: store.categoryName(c) }), store.categoryHasSeries(c.id) ? recBadge() : null]);
-      catGrid.appendChild(chip);
-    }
-  }
-  renderCategories();
+  // Категории — карусель по 8, как на главном (и в регулярных платежах).
+  // Операция архивной категории: показываем её в первой свободной ячейке,
+  // чтобы при правке не потерять привязку.
+  const curCat0 = model.categoryId ? store.categoryById(model.categoryId) : null;
+  const picker = catPickerPager({
+    type: model.type, selectedId: model.categoryId, include: curCat0,
+    onSelect: (id) => { model.categoryId = id; },
+  });
 
   // Дата: посередине — СЕГОДНЯШНЯЯ дата (тап открывает календарь), по бокам —
   // кнопки сдвига «Вчера» / «Завтра». Выбранный сдвиг показывает подсвеченная
@@ -328,7 +315,7 @@ export function openTransactionForm(existing, opts = {}) {
     field(t('date'), dateControl).row,
     repBox,
     el('.amount-wrap', {}, [amountInput, amountCur]),
-    field(t('category'), catGrid).row,
+    field(t('category'), picker.el).row,
     field(t('currency'), currencySelect).row,
     field(t('note'), noteInput).row,
     error,
@@ -548,7 +535,7 @@ const CAT_PAGE_GAP = 8;
 // те же места (slot = order), пустые ячейки «+» добавляют категорию прямо в эту
 // ячейку (новая сразу выбирается). Листается пальцем, точки внизу.
 // Возвращает { el, setType(type) }.
-export function catPickerPager({ type, selectedId = null, onSelect = () => {} }) {
+export function catPickerPager({ type, selectedId = null, onSelect = () => {}, include = null }) {
   let curType = type, sel = selectedId, page = null;
   const root = el('.cat-pager.cat-picker');
   const viewport = el('.cat-viewport');
@@ -558,7 +545,7 @@ export function catPickerPager({ type, selectedId = null, onSelect = () => {} })
   root.append(viewport, dots);
   let pages = 1;
   const apply = (animate) => {
-    const w = viewport.offsetWidth;
+    const w = track.offsetWidth;
     track.style.transition = animate ? 'transform .26s cubic-bezier(.32,.72,0,1)' : 'none';
     track.style.transform = `translateX(${-page * (w + CAT_PAGE_GAP)}px)`;
     clear(dots);
@@ -570,10 +557,15 @@ export function catPickerPager({ type, selectedId = null, onSelect = () => {} })
     const bySlot = new Map();
     let maxSlot = -1;
     for (const c of cats) { const s = c.order || 0; bySlot.set(s, c); if (s > maxSlot) maxSlot = s; }
+    let incSlot = -1;
+    if (include && include.type === curType && !cats.some((c) => c.id === include.id)) {
+      incSlot = 0; while (bySlot.has(incSlot)) incSlot++;
+      bySlot.set(incSlot, include); if (incSlot > maxSlot) maxSlot = incSlot;
+    }
     pages = Math.max(1, Math.ceil((maxSlot + 2) / CATS_PER_PAGE));
     if (page == null) {
       const c = sel && cats.find((x) => x.id === sel);
-      page = c ? Math.floor((c.order || 0) / CATS_PER_PAGE) : 0;
+      page = c ? Math.floor((c.order || 0) / CATS_PER_PAGE) : (sel && incSlot >= 0 && include.id === sel ? Math.floor(incSlot / CATS_PER_PAGE) : 0);
     }
     if (page >= pages) page = pages - 1;
     for (let p = 0; p < pages; p++) {
@@ -619,7 +611,7 @@ export function catPickerPager({ type, selectedId = null, onSelect = () => {} })
     if (dir === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) { dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; moved = dir === 'h'; }
     if (dir !== 'h') return;
     if (e && e.cancelable) e.preventDefault();
-    const w = viewport.offsetWidth;
+    const w = track.offsetWidth;
     let pos = -page * (w + CAT_PAGE_GAP) + dx;
     const min = -(pages - 1) * (w + CAT_PAGE_GAP);
     if (pos > 0) pos *= 0.3; else if (pos < min) pos = min + (pos - min) * 0.3;
@@ -628,7 +620,7 @@ export function catPickerPager({ type, selectedId = null, onSelect = () => {} })
   const end = (x) => {
     if (!drag) return; drag = false;
     if (dir !== 'h') return;
-    const w = viewport.offsetWidth, dx = x - sx;
+    const w = track.offsetWidth, dx = x - sx;
     if (dx < -w * 0.2 && page < pages - 1) page++;
     else if (dx > w * 0.2 && page > 0) page--;
     apply(true);
