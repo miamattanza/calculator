@@ -181,6 +181,7 @@ export async function init() {
   }
 
   setLang(state.settings.language);
+  await repairSeriesIds();
   await syncSeries({ silent: true });
   emit();
 }
@@ -669,7 +670,26 @@ export const SERIES_LEAD_DAYS = 1;
 export function seriesList() { return Array.isArray(state.settings.recurring) ? state.settings.recurring : []; }
 export function seriesById(id) { return id ? seriesList().find((x) => x.id === id) || null : null; }
 // Есть ли у категории действующий (не на паузе) регулярный платёж — для значка на плитке.
-export function categoryHasSeries(catId) { return seriesList().some((x) => x.categoryId === catId && !x.paused); }
+export function categoryHasSeries(catId) { return seriesList().some((x) => x.categoryId === catId && !x.paused && !seriesEnded(x)); }
+// Ограничение числа платежей: left — сколько ещё операций серии будет создано
+// (null/нет — без ограничения). Уже созданные, но не подтверждённые сюда не входят.
+export const seriesLimited = (sr) => sr && sr.left != null;
+// Сколько платежей осталось с точки зрения пользователя: ещё не созданные + ждущие подтверждения.
+export function seriesRemaining(sr) {
+  if (!seriesLimited(sr)) return null;
+  return Math.max(0, Number(sr.left) || 0) + seriesPending(sr.id).length;
+}
+// Серия завершена: все платежи по счётчику созданы и подтверждены/удалены.
+export function seriesEnded(sr) { return seriesLimited(sr) && seriesRemaining(sr) === 0; }
+// Дата последнего платежа ограниченной серии (по расписанию от nextDate).
+export function seriesLastDate(sr) {
+  if (!seriesLimited(sr)) return null;
+  const n = Math.max(0, Number(sr.left) || 0);
+  if (!n) { const p = seriesPending(sr.id).map((x) => x.date).sort(); return p.length ? p[p.length - 1] : null; }
+  let d = sr.nextDate;
+  for (let i = 1; i < n; i++) d = stepSeriesDate(d, sr.period, sr.anchor);
+  return d;
+}
 
 const daysInMonth = (y, m) => new Date(y, m + 1, 0).getDate();
 // Следующая дата серии после iso.
@@ -700,7 +720,30 @@ async function writeSeries(list) {
 }
 
 // Запланированные (ещё не подтверждённые) операции серии.
-export function seriesPending(id) { return state.transactions.filter((x) => x.seriesId === id && x.pending); }
+export function seriesPending(id) { return id ? state.transactions.filter((x) => x.seriesId === id && x.pending) : []; }
+
+// До v2.63 платёж, добавленный в разделе «Регулярные платежи», сохранялся без
+// id, а его операции — без seriesId. Выдаём id и привязываем созданные им
+// операции (та же категория, тип и сумма, дата — по расписанию до nextDate).
+async function repairSeriesIds() {
+  const list = seriesList();
+  if (!list.some((x) => !x.id)) return;
+  const fixed = [];
+  for (const sr0 of list) {
+    if (sr0.id) { fixed.push(sr0); continue; }
+    const sr = { ...sr0, id: uid() };
+    const dates = new Set();
+    let d = sr.anchor || sr.nextDate, guard = 0;
+    while (d && d < sr.nextDate && guard++ < 400) { dates.add(d); d = stepSeriesDate(d, sr.period, sr.anchor); }
+    for (const x of state.transactions) {
+      if (x.seriesId || x.type !== sr.type || x.categoryId !== sr.categoryId || Number(x.amount) !== Number(sr.amount) || !dates.has(x.date)) continue;
+      x.seriesId = sr.id;
+      await db.put('transactions', x);
+    }
+    fixed.push(sr);
+  }
+  await writeSeries(fixed);
+}
 
 async function dropSeriesPending(id, keepId = null) {
   for (const x of seriesPending(id)) {
@@ -722,6 +765,7 @@ export async function syncSeries({ silent = false } = {}) {
     if (!state.categories.some((c) => c.id === sr.categoryId)) continue;   // категория удалена
     let guard = 0;
     while (sr.nextDate <= limit && guard++ < 24) {
+      if (seriesLimited(sr) && !(Number(sr.left) > 0)) break;   // все платежи по счётчику созданы
       const date = sr.nextDate;
       if (!state.transactions.some((x) => x.seriesId === sr.id && x.date === date)) {
         const cur = sr.currency || state.settings.baseCurrency;
@@ -731,6 +775,7 @@ export async function syncSeries({ silent = false } = {}) {
         await db.put('transactions', trx);
         state.transactions.push(trx);
         changed = true;
+        if (seriesLimited(sr)) sr.left = Number(sr.left) - 1;
       }
       sr.nextDate = stepSeriesDate(date, sr.period, sr.anchor);
       listChanged = true;
@@ -749,11 +794,18 @@ export async function saveSeries(data, { keepTrxId = null } = {}) {
   const idx = data.id ? list.findIndex((x) => x.id === data.id) : -1;
   const prev = idx >= 0 ? list[idx] : null;
   const sr = { ...(prev || { id: uid(), createdAt: Date.now() }), ...data };
+  if (!sr.id) sr.id = uid();   // форма передаёт id: undefined у нового платежа
+  // remaining — число платежей, как его видит пользователь (включая ждущие
+  // подтверждения); null — без ограничения. Пересчитывается в left ниже.
+  const hasRemaining = 'remaining' in data;
+  delete sr.remaining;
   sr.amount = Number(sr.amount);
   if (!sr.anchor) sr.anchor = sr.nextDate;
   const scheduleChanged = prev && (prev.nextDate !== sr.nextDate || prev.period !== sr.period || prev.anchor !== sr.anchor);
-  // Снята пауза — пропущенные за паузу даты не создаём: следующая — не раньше сегодня.
-  if (prev && prev.paused && !sr.paused) {
+  // Снята пауза (или продлён завершённый платёж) — пропущенные даты не создаём:
+  // следующая — не раньше сегодня.
+  const revived = prev && seriesEnded(prev) && hasRemaining && Number(data.remaining) > 0;
+  if (prev && ((prev.paused && !sr.paused) || revived)) {
     let guard = 0;
     while (sr.nextDate < dateISO() && guard++ < 600) sr.nextDate = stepSeriesDate(sr.nextDate, sr.period, sr.anchor);
   }
@@ -764,6 +816,9 @@ export async function saveSeries(data, { keepTrxId = null } = {}) {
       const dates = seriesPending(sr.id).filter((x) => x.id !== keepTrxId).map((x) => x.date).sort();
       if (dates.length && dates[0] < sr.nextDate) sr.nextDate = dates[0];
     }
+    // Убранные неподтверждённые возвращаем в счётчик (они ещё не оплачены).
+    const dropped = seriesPending(sr.id).filter((x) => x.id !== keepTrxId).length;
+    if (seriesLimited(sr) && !hasRemaining) sr.left = Number(sr.left) + dropped;
     await dropSeriesPending(sr.id, keepTrxId);
   }
   else if (prev) {
@@ -772,6 +827,10 @@ export async function saveSeries(data, { keepTrxId = null } = {}) {
       x.amount = sr.amount; x.categoryId = sr.categoryId; x.note = sr.note || ''; x.currency = sr.currency || x.currency;
       await db.put('transactions', x);
     }
+  }
+  if (hasRemaining) {
+    if (data.remaining == null) delete sr.left;
+    else sr.left = Math.max(0, Math.round(Number(data.remaining)) - seriesPending(sr.id).filter((x) => x.id !== keepTrxId).length);
   }
   if (idx >= 0) list[idx] = sr; else list.push(sr);
   await writeSeries(list);
@@ -854,7 +913,8 @@ export function seriesMonthly(type) {
   const k = { day: 365 / 12, week: 52 / 12, month: 1, year: 1 / 12 };
   let sum = 0;
   for (const sr of seriesList()) {
-    if (sr.paused || sr.type !== type) continue;
+    if (sr.paused || sr.type !== type || seriesEnded(sr)) continue;
+    if (seriesLimited(sr) && !(Number(sr.left) > 0)) continue;   // впереди новых платежей нет
     const cur = sr.currency || state.settings.baseCurrency;
     const rate = cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
     sum += (Number(sr.amount) || 0) * rate * (k[sr.period] || 1);
@@ -1069,8 +1129,9 @@ export function scheduledFlows(toISO, { seriesOnly = false } = {}) {
     if (sr.paused || !sr.nextDate) continue;
     if (!state.categories.some((c) => c.id === sr.categoryId)) continue;
     const amt = (Number(sr.amount) || 0) * seriesRate(sr);
-    let d = sr.nextDate, guard = 0;
-    while (d <= toISO && guard++ < 2000) { add(sr.type, amt, d, { series: sr }); d = stepSeriesDate(d, sr.period, sr.anchor); }
+    const cap = seriesLimited(sr) ? Math.max(0, Number(sr.left) || 0) : Infinity;
+    let d = sr.nextDate, guard = 0, n = 0;
+    while (d <= toISO && n < cap && guard++ < 2000) { add(sr.type, amt, d, { series: sr }); n++; d = stepSeriesDate(d, sr.period, sr.anchor); }
   }
   return { inc, out, items };
 }

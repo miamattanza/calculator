@@ -1693,6 +1693,19 @@ body.modal-open { overflow: hidden; }
 .rec-chips.always { display: flex; gap: 6px; }
 .rec-sub-line { margin-top: 8px; font-size: 13.5px; color: var(--text-2); }
 .rec-pause-row { padding: 10px 2px; border-bottom: none; }
+/* Количество платежей: ∞ | − N + (активный вариант подсвечен). */
+.rec-count { display: flex; align-items: center; gap: 8px; }
+.rec-inf { font-size: 20px; line-height: 1; padding: 5px 16px; }
+.rec-stepper { display: flex; align-items: center; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); overflow: hidden; }
+.rec-stepper.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.rec-step { width: 40px; height: 34px; border: none; background: transparent; font: inherit; font-size: 20px; font-weight: 500; color: var(--accent); }
+.rec-step:active { background: var(--fill); }
+.rec-count-num { width: 52px; height: 34px; border: none; background: transparent; text-align: center; font: inherit; font-size: 16px; font-weight: 700;
+  color: var(--text); font-variant-numeric: tabular-nums; outline: none; padding: 0; }
+.rec-count-num::placeholder { color: var(--text-3); font-weight: 500; }
+/* Выбор категории в форме — карусель как на главном. */
+.cat-pager.cat-picker { margin-top: 0; }
+.cat-picker .cat-dot { cursor: pointer; }
 .rec-list .trx-note { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; }
 
 /* Отсчёт у будущего регулярного платежа — в строке заметки. */

@@ -543,6 +543,113 @@ const CATS_PER_PAGE = 8;
 // с шагом сетки .cat-page), чтобы промежуток на стыке страниц был как между
 // соседними кнопками. Шаг прокрутки карусели = ширина окна + этот зазор.
 const CAT_PAGE_GAP = 8;
+
+// Выбор категории в формах — такая же карусель, как на главном: 2 ряда по 4,
+// те же места (slot = order), пустые ячейки «+» добавляют категорию прямо в эту
+// ячейку (новая сразу выбирается). Листается пальцем, точки внизу.
+// Возвращает { el, setType(type) }.
+export function catPickerPager({ type, selectedId = null, onSelect = () => {} }) {
+  let curType = type, sel = selectedId, page = null;
+  const root = el('.cat-pager.cat-picker');
+  const viewport = el('.cat-viewport');
+  const track = el('.cat-track');
+  const dots = el('.cat-dots');
+  viewport.appendChild(track);
+  root.append(viewport, dots);
+  let pages = 1;
+  const apply = (animate) => {
+    const w = viewport.offsetWidth;
+    track.style.transition = animate ? 'transform .26s cubic-bezier(.32,.72,0,1)' : 'none';
+    track.style.transform = `translateX(${-page * (w + CAT_PAGE_GAP)}px)`;
+    clear(dots);
+    if (pages > 1) for (let i = 0; i < pages; i++) dots.appendChild(el('.cat-dot', { class: i === page ? 'active' : '', onClick: () => { page = i; apply(true); } }));
+  };
+  const render = () => {
+    clear(track);
+    const cats = store.categoriesByType(curType);
+    const bySlot = new Map();
+    let maxSlot = -1;
+    for (const c of cats) { const s = c.order || 0; bySlot.set(s, c); if (s > maxSlot) maxSlot = s; }
+    pages = Math.max(1, Math.ceil((maxSlot + 2) / CATS_PER_PAGE));
+    if (page == null) {
+      const c = sel && cats.find((x) => x.id === sel);
+      page = c ? Math.floor((c.order || 0) / CATS_PER_PAGE) : 0;
+    }
+    if (page >= pages) page = pages - 1;
+    for (let p = 0; p < pages; p++) {
+      const grid = el('.cat-page');
+      for (let i = 0; i < CATS_PER_PAGE; i++) {
+        const slot = p * CATS_PER_PAGE + i;
+        const c = bySlot.get(slot);
+        if (c) {
+          const chip = el('button.cat-chip', {
+            type: 'button', class: c.id === sel ? 'active' : '', style: { '--chip': c.color }, dataset: { catId: c.id },
+            onClick: () => {
+              if (moved) return;
+              sel = c.id;
+              track.querySelectorAll('.cat-chip.active').forEach((x) => x.classList.remove('active'));
+              chip.classList.add('active');
+              onSelect(c.id);
+            },
+          }, [catIcon(c), el('.cat-name', { text: store.categoryName(c) }), store.categoryHasSeries(c.id) ? recBadge() : null]);
+          grid.appendChild(chip);
+        } else {
+          grid.appendChild(el('button.cat-chip.cat-add', {
+            type: 'button', 'aria-label': t('add_category'), dataset: { slot: String(slot) },
+            onClick: () => {
+              if (moved) return;
+              openCategoryEditor(null, (saved) => {
+                if (saved && saved.type === curType) { sel = saved.id; onSelect(saved.id); }
+                render();
+              }, curType, slot);
+            },
+          }, [el('.cat-add-plus', { text: '+' })]));
+        }
+      }
+      track.appendChild(grid);
+    }
+    requestAnimationFrame(() => apply(false));
+  };
+  // Листание пальцем / мышью.
+  let sx = 0, sy = 0, dir = null, drag = false, moved = false;
+  const start = (x, y) => { sx = x; sy = y; dir = null; drag = true; moved = false; track.style.transition = 'none'; };
+  const move = (x, y, e) => {
+    if (!drag) return;
+    const dx = x - sx, dy = y - sy;
+    if (dir === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) { dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; moved = dir === 'h'; }
+    if (dir !== 'h') return;
+    if (e && e.cancelable) e.preventDefault();
+    const w = viewport.offsetWidth;
+    let pos = -page * (w + CAT_PAGE_GAP) + dx;
+    const min = -(pages - 1) * (w + CAT_PAGE_GAP);
+    if (pos > 0) pos *= 0.3; else if (pos < min) pos = min + (pos - min) * 0.3;
+    track.style.transform = `translateX(${pos}px)`;
+  };
+  const end = (x) => {
+    if (!drag) return; drag = false;
+    if (dir !== 'h') return;
+    const w = viewport.offsetWidth, dx = x - sx;
+    if (dx < -w * 0.2 && page < pages - 1) page++;
+    else if (dx > w * 0.2 && page > 0) page--;
+    apply(true);
+    setTimeout(() => { moved = false; }, 0);
+  };
+  root.addEventListener('touchstart', (e) => { const p = e.changedTouches[0]; start(p.clientX, p.clientY); }, { passive: true });
+  root.addEventListener('touchmove', (e) => { const p = e.changedTouches[0]; move(p.clientX, p.clientY, e); }, { passive: false });
+  root.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; end(p.clientX); }, { passive: true });
+  root.addEventListener('mousedown', (e) => {
+    if (fromTouch()) return;
+    start(e.clientX, e.clientY);
+    const mm = (ev) => move(ev.clientX, ev.clientY, ev);
+    const mu = (ev) => { end(ev.clientX); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
+    window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+  });
+  render();
+  return {
+    el: root,
+    setType(tp) { if (tp === curType) return; curType = tp; page = null; render(); },
+  };
+}
 // Просвет между окнами «Расходы»/«Доходы» при свайпе — доля от ширины окна
 // (~50%). Задаётся инлайн на .pager-slide; шаг ленты = W + gap.
 const PAGE_GAP_RATIO = 0.5;

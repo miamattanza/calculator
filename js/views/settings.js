@@ -591,8 +591,8 @@ export function openCategoryEditor(existing, onDone = () => {}, presetType, pres
     if (!model.name.trim()) { error.textContent = t('required'); return; }
     const payload = { id: existing ? existing.id : undefined, name: model.name.trim(), type: model.type, icon: model.icon, color: model.color, image: model.image || null, currency: catCurrency, iconKey: model.image ? null : (model.iconKey || null), iconColor: model.iconColor || null, noBg: !!model.noBg };
     if (!existing && presetSlot != null) payload.order = presetSlot;  // добавление в конкретную ячейку
-    await store.saveCategory(payload);
-    modal.close(); onDone();
+    const saved = await store.saveCategory(payload);
+    modal.close(); onDone(saved);
   });
 }
 

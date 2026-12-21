@@ -7,7 +7,7 @@ import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { el, clear, sheet, field, segmented, toast, confirmDialog, toggle, catIcon } from '../dom.js';
 import { money, formatDate, dateISO, CURRENCIES } from '../format.js';
-import { recBadge, seriesRule, REC_SVG, REC_PERIODS, openTransactionForm } from './transactions.js';
+import { recBadge, seriesRule, REC_SVG, REC_PERIODS, openTransactionForm, catPickerPager } from './transactions.js';
 
 const fmtShort = (iso) => formatDate(iso, { day: 'numeric', month: 'short' });
 
@@ -29,7 +29,7 @@ export function renderRecurring(root) {
     ]));
   } else {
     root.appendChild(el('.setting-hint.rec-hint', { text: t('rec_hint_list') }));
-    const sortKey = (x) => (x.paused ? '1' : '0') + (x.nextDate || '');
+    const sortKey = (x) => (store.seriesEnded(x) ? '2' : x.paused ? '1' : '0') + (x.nextDate || '');
     for (const type of ['expense', 'income']) {
       const items = list.filter((x) => x.type === type).sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : 1));
       if (!items.length) continue;
@@ -74,17 +74,24 @@ function seriesRow(sr) {
   const cat = store.categoryById(sr.categoryId);
   const icon = el('.trx-icon-wrap', {}, [catIcon(cat, 'trx-icon'), recBadge()]);
   const title = (cat ? store.categoryName(cat) : '—') + (sr.note ? ' · ' + sr.note : '');
-  const hidden = !sr.paused && store.seriesHidden(sr);
-  const when = sr.paused ? t('rec_paused') : t('rec_next', { date: fmtShort(sr.nextDate) }) + (hidden ? ' · ' + t('rec_hidden') : '');
+  const ended = store.seriesEnded(sr);
+  const hidden = !sr.paused && !ended && store.seriesHidden(sr);
+  const rem = store.seriesRemaining(sr);
+  // Ближайший платёж: ждущий подтверждения (если есть) или следующая дата.
+  const pend = store.seriesPending(sr.id).map((x) => x.date).sort();
+  const nextD = pend.length ? pend[0] : sr.nextDate;
+  const when = ended ? t('rec_done')
+    : sr.paused ? t('rec_paused')
+      : t('rec_next', { date: fmtShort(nextD) }) + (rem != null ? ' · ' + t('rec_left', { n: rem }) : '') + (hidden ? ' · ' + t('rec_hidden') : '');
   const sign = sr.type === 'income' ? '+' : '−';
-  return el('.trx-row.rec-row' + (sr.paused ? '.paused' : ''), { role: 'button', tabindex: '0', onClick: () => openSeriesForm(sr) }, [
+  return el('.trx-row.rec-row' + (sr.paused || ended ? '.paused' : ''), { role: 'button', tabindex: '0', onClick: () => openSeriesForm(sr) }, [
     icon,
     el('.trx-main', {}, [
       el('.trx-title', { text: title }),
       el('.trx-note', { text: seriesRule(sr) + ' · ' + when }),
     ]),
     el('.trx-amount' + (sr.type === 'income' ? '.income' : ''), { text: sign + money(Number(sr.amount) || 0, sr.currency || store.baseCurrency()) }),
-    sr.paused ? null : eyeBtn(hidden, (h) => store.setSeriesHidden(sr.id, h)),
+    sr.paused || ended ? null : eyeBtn(hidden, (h) => store.setSeriesHidden(sr.id, h)),
   ]);
 }
 
@@ -119,7 +126,11 @@ export function openSeriesForm(existing) {
   const typeSeg = segmented([
     { value: 'expense', label: t('expense') },
     { value: 'income', label: t('income') },
-  ], model.type, (v) => { model.type = v; renderCats(); });
+  ], model.type, (v) => {
+    model.type = v;
+    if (model.categoryId && !store.categoriesByType(v).some((c) => c.id === model.categoryId)) model.categoryId = null;
+    picker.setType(v);
+  });
 
   const sym = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
   const amountInput = el('input.amount-input', { type: 'text', inputmode: 'decimal', placeholder: '0', value: model.amount || '' });
@@ -129,24 +140,8 @@ export function openSeriesForm(existing) {
     model.amount = amountInput.value;
   });
 
-  const catGrid = el('.cat-grid');
-  function renderCats() {
-    clear(catGrid);
-    const cats = store.categoriesByType(model.type);
-    if (model.categoryId && !cats.some((c) => c.id === model.categoryId)) model.categoryId = null;
-    for (const c of cats) {
-      const chip = el('button.cat-chip', {
-        type: 'button', class: c.id === model.categoryId ? 'active' : '', style: { '--chip': c.color },
-        onClick: () => {
-          model.categoryId = c.id;
-          catGrid.querySelectorAll('.cat-chip').forEach((x) => x.classList.remove('active'));
-          chip.classList.add('active');
-        },
-      }, [catIcon(c), el('.cat-name', { text: store.categoryName(c) })]);
-      catGrid.appendChild(chip);
-    }
-  }
-  renderCats();
+  // Категории — карусель по 8, как на главном, с «+» в свободных ячейках.
+  const picker = catPickerPager({ type: model.type, selectedId: model.categoryId, onSelect: (id) => { model.categoryId = id; } });
 
   // Повтор: Неделя / Месяц / Год + дата следующего платежа.
   const ruleText = el('.rec-sub-line');
@@ -156,16 +151,58 @@ export function openSeriesForm(existing) {
     clear(periodChips);
     for (const [v, key] of REC_PERIODS) {
       periodChips.appendChild(el('button.rec-chip' + (v === model.period ? '.on' : ''), {
-        type: 'button', text: t(key), onClick: () => { model.period = v; renderChips(); renderRule(); },
+        type: 'button', text: t(key), onClick: () => { model.period = v; renderChips(); renderRule(); renderCount(); },
       }));
     }
   };
   renderChips();
   const dateInput = el('input.select', { type: 'date', value: model.nextDate, min: dateISO() });
-  const onDate = () => { if (dateInput.value) { model.nextDate = dateInput.value; renderRule(); } };
+  const onDate = () => { if (dateInput.value) { model.nextDate = dateInput.value; renderRule(); renderCount(); } };
   dateInput.addEventListener('input', onDate);
   dateInput.addEventListener('change', onDate);
+
+  // Количество платежей: ∞ (по умолчанию) или число — «− 12 +». У уже
+  // действующего платежа показываем, сколько осталось (вместе с ждущими
+  // подтверждения). Под ним — дата последнего платежа.
+  const DEF_COUNT = { day: 30, week: 4, month: 12, year: 3 };
+  model.remaining = existing ? store.seriesRemaining(existing) : null;
+  const countInf = el('button.rec-chip.rec-inf', { type: 'button', text: '∞', 'aria-label': t('rec_unlimited') });
+  const countInput = el('input.rec-count-num', { type: 'text', inputmode: 'numeric', 'aria-label': t('rec_count') });
+  const stepBtn = (d, txt) => el('button.rec-step', { type: 'button', text: txt, 'aria-label': txt, onClick: () => {
+    const n = model.remaining == null ? (d > 0 ? DEF_COUNT[model.period] || 12 : 1) : Math.max(1, model.remaining + d);
+    model.remaining = Math.min(999, n); renderCount();
+  } });
+  const minusBtn = stepBtn(-1, '−');
+  const plusBtn = stepBtn(1, '+');
+  const stepper = el('.rec-stepper', {}, [minusBtn, countInput, plusBtn]);
+  const countLine = el('.rec-sub-line');
+  countInf.addEventListener('click', () => { model.remaining = null; renderCount(); });
+  countInput.addEventListener('focus', () => { if (model.remaining == null) { model.remaining = DEF_COUNT[model.period] || 12; renderCount(); } countInput.select(); });
+  countInput.addEventListener('input', () => {
+    const v = countInput.value.replace(/\D/g, '').slice(0, 3);
+    countInput.value = v;
+    if (v) { model.remaining = Math.max(0, parseInt(v, 10)); renderCount(true); }
+  });
+  countInput.addEventListener('blur', () => { if (!countInput.value) { model.remaining = null; } renderCount(); });
+  function renderCount(typing) {
+    const inf = model.remaining == null;
+    countInf.classList.toggle('on', inf);
+    stepper.classList.toggle('on', !inf);
+    if (!typing) countInput.value = inf ? '' : String(model.remaining);
+    countInput.placeholder = inf ? String(DEF_COUNT[model.period] || 12) : '';
+    if (inf) { countLine.textContent = t('rec_unlimited'); return; }
+    if (!model.remaining) { countLine.textContent = t('rec_done'); return; }
+    let d = model.nextDate;
+    // Ждущие подтверждения идут первыми — последний платёж считаем от них.
+    const pend = existing ? store.seriesPending(existing.id).length : 0;
+    const keepPend = existing && existing.nextDate === model.nextDate && existing.period === model.period;
+    const ahead = keepPend ? Math.max(0, model.remaining - pend) : model.remaining;
+    if (keepPend && !ahead) { const p = store.seriesPending(existing.id).map((x) => x.date).sort(); d = p[p.length - 1] || d; }
+    else for (let i = 1; i < ahead; i++) d = store.stepSeriesDate(d, model.period, keepPend ? existing.anchor : model.nextDate);
+    countLine.textContent = t('rec_last', { date: formatDate(d, { day: 'numeric', month: 'long', year: 'numeric' }) });
+  }
   renderRule();
+  renderCount();
 
   const currencySelect = el('select.select', {}, Object.keys(CURRENCIES).map((code) =>
     el('option', { value: code, selected: code === (model.currency || base) }, `${code} ${CURRENCIES[code].symbol}`)));
@@ -182,9 +219,10 @@ export function openSeriesForm(existing) {
   body.append(
     ...(existing ? [] : [field(t('type'), typeSeg).row]),
     el('.amount-wrap', {}, [amountInput, amountCur]),
-    field(t('category'), catGrid).row,
+    field(t('category'), picker.el).row,
     field(t('rec_repeat'), el('div', {}, [periodChips, ruleText])).row,
     field(t('rec_next_date'), dateInput).row,
+    field(existing ? t('rec_count_left') : t('rec_count'), el('div', {}, [el('.rec-count', {}, [countInf, stepper]), countLine])).row,
     field(t('note'), noteInput).row,
     field(t('currency'), currencySelect).row,
     ...(existing ? [el('.setting-row.rec-pause-row', {}, [el('.setting-label', { text: t('rec_pause') }), pauseToggle])] : []),
@@ -210,6 +248,7 @@ export function openSeriesForm(existing) {
     if (!amt || amt <= 0) { error.textContent = t('invalid_amount'); return; }
     if (!model.categoryId) { error.textContent = t('required'); return; }
     if (!model.nextDate) { error.textContent = t('required'); return; }
+    if (!existing && model.remaining === 0) { error.textContent = t('rec_count_err'); return; }
     const currency = model.currency || base;
     const rate = currency === base ? 1 : (store.rateToBase(currency) || 1);
     const scheduleChanged = !existing || existing.nextDate !== model.nextDate || existing.period !== model.period;
@@ -217,6 +256,7 @@ export function openSeriesForm(existing) {
       id: existing ? existing.id : undefined,
       type: model.type, categoryId: model.categoryId, amount: amt, currency, rate, note: model.note || '',
       period: model.period, nextDate: model.nextDate, paused: !!model.paused,
+      remaining: model.remaining == null ? null : model.remaining,
       ...(scheduleChanged ? { anchor: model.nextDate } : {}),
     });
     modal.close();
