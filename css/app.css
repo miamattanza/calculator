@@ -1870,4 +1870,4 @@ button.avg-card:active { opacity: .85; }
 .split-btn.on { background: var(--accent); color: #fff; }
 .split-btn:active { opacity: .65; }
 .trx-amount.split .trx-amount-orig { color: var(--accent); }
-.search-summary-full { font-weight: 600; color: var(--text-2); }
+.search-summary-full { font-weight: 600; color: var(--accent); }

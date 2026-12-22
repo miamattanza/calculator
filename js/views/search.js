@@ -299,11 +299,13 @@ export function openSearch(initial = {}) {
         ? el('.search-summary-period', { text: initial.period }) : null,
       el('.search-summary-main', { text: t('found_sum', { n: counted.length, sum: signedMoney(Math.round(net), base) }) }),
       // Вторая строка — та же высота при любом режиме: со сплитом (если что-то
-      // поделено) — «без сплита …» и среднее в день, иначе — среднее за период.
+      // поделено) — «+ сплит …» (потрачено на других) и среднее в день, иначе —
+      // среднее за период.
       !counted.length ? null
         : Math.round(full) !== Math.round(net)
           ? el('.search-summary-avg', {}, [
-            el('span.search-summary-full', { text: t('split_full2', { sum: signedMoney(Math.round(full), base) }) }),
+            // Сколько потрачено на других: полная сумма минус своя доля.
+            el('span.search-summary-full', { text: t('split_others', { sum: money(Math.abs(Math.round(full - net)), base) }) }),
             el('span', { text: ' · ' + t('per_day_short', { sum: avgTxt }) }),
           ])
           : el('.search-summary-avg', {}, [
