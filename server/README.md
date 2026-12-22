@@ -12,7 +12,7 @@
 4. **Edit code** — удалить всё, вставить содержимое `together-worker.js` → **Deploy**.
 5. В Worker: **Bindings → Add binding → KV namespace** —
    Variable name `TOGETHER`, namespace `finance-together` → сохранить/Deploy.
-6. Открыть `https://finance-together.<поддомен>.workers.dev` — должно быть `ok`.
+6. Открыть `https://finance-together.<поддомен>.workers.dev` — должно быть `ok v2`.
 
 Адрес Worker прописывается в `js/together.js` (`DEFAULT_API`).
 
