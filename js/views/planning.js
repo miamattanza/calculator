@@ -3,9 +3,10 @@
 
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { el, clear, confirmDialog, toast } from '../dom.js';
+import { el, clear, confirmDialog, choiceDialog, toast, sheet, field } from '../dom.js';
 import { money, formatDate, CURRENCIES } from '../format.js';
 import { forecastWaitCard, daysWord } from './forecast.js';
+import * as together from '../together.js';
 
 function durationText(days) {
   if (days == null) return '';
@@ -51,10 +52,22 @@ export function renderPlanning(root) {
     ]));
   }
 
+  // «Копить вместе»: совместная цель (или ждущее приглашение).
+  const tgActive = !!together.state();
+  // Кнопки «Копить вместе» / «по коду» — только когда подключён сервер.
+  const tgOn = rd.ready && !tgActive && !!together.apiUrl();
+  if (tgActive) {
+    root.appendChild(togetherCard());
+    together.sync();   // тихо: свежие данные партнёра перерисуют экран
+  } else if (together.pendingInvite()) {
+    root.appendChild(pendingInviteCard(rd));
+  }
+
   // Список целей.
   const goals = [...store.getState().goals].sort((a, b) => b.createdAt - a.createdAt);
   if (!goals.length) {
     root.appendChild(el('.empty-inline', { text: t('no_goals') }));
+    if (tgOn) root.appendChild(joinByCodeBtn());
     return;
   }
   for (const g of goals) {
@@ -87,10 +100,208 @@ export function renderPlanning(root) {
         el('.goal-amount', { text: money(g.amount, g.currency || base) }),
       ]),
       resultNode,
-      el('button.goal-del', {
-        type: 'button', text: t('delete'),
-        onClick: async () => { if (await confirmDialog(t('confirm_delete'))) store.deleteGoal(g.id); },
-      }),
+      el('.goal-actions', {}, [
+        // Копить вместе — после месяца пользования, если совместной цели ещё нет.
+        tgOn ? el('button.goal-together', { type: 'button', onClick: () => startTogether(g) }, [
+          el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_btn') }),
+        ]) : null,
+        el('button.goal-del', {
+          type: 'button', text: t('delete'),
+          onClick: async () => { if (await confirmDialog(t('confirm_delete'))) store.deleteGoal(g.id); },
+        }),
+      ]),
     ]));
   }
+  if (tgOn) root.appendChild(joinByCodeBtn());
+}
+
+// ---- Копить вместе ---------------------------------------------------------
+const PEOPLE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.6-3.3 3-5.2 6-5.2s5.4 1.9 6 5.2"/><circle cx="17" cy="9" r="2.6"/><path d="M16.2 14.4c2.6.1 4.3 1.8 4.8 4.6"/></svg>';
+
+const longDate = (iso) => formatDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
+function etaText(r, alone = false) {
+  if (!r) return '';
+  if (r.kind === 'now') return t(alone ? 'tg_alone_now' : 'tg_now');
+  if (r.kind === 'never') return t(alone ? 'tg_alone_never' : 'tg_unreachable');
+  if (r.kind === 'date') return `${longDate(r.date)} (${durationText(r.days)})`;
+  return '—';
+}
+
+function togetherCard() {
+  const tg = together.state();
+  const g = tg.goal || { name: '—', amount: 0 };
+  const body = el('.tg-body', {}, [el('.goal-note', { text: '…' })]);
+  const card = el('.card.goal-card.tg-card', {}, [
+    el('.tg-badge', {}, [el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_title') })]),
+    el('.goal-head', {}, [
+      el('.goal-name', { text: g.name }),
+      el('.goal-amount', { text: money(g.amount, g.currency || store.baseCurrency()) }),
+    ]),
+    body,
+  ]);
+  together.estimate().then((e) => {
+    if (!e) return;
+    clear(body);
+    const actions = [];
+    if (e.state === 'waiting') {
+      body.appendChild(el('.goal-note', { text: t('tg_waiting') }));
+      actions.push(el('button.goal-together', { type: 'button', text: t('tg_resend'), onClick: () => openInvite() }));
+    } else if (e.state === 'left') {
+      body.appendChild(el('.goal-note.warn', { text: t('tg_left') }));
+      actions.push(el('button.goal-together', { type: 'button', text: t('tg_resend'), onClick: () => openInvite() }));
+    } else if (e.state === 'partner_wait') {
+      body.appendChild(el('.goal-note', { text: t('tg_partner_wait', { n: e.partnerLeft, d: daysWord(e.partnerLeft) }) }));
+    } else if (e.state === 'me_wait') {
+      body.appendChild(el('.goal-note', { text: t('pl_goal_wait') }));
+    } else if (e.state === 'no_rate') {
+      body.appendChild(el('.goal-note.warn', { text: t('tg_no_rate', { cur: g.currency }) }));
+    } else {
+      const tgt = e.together;
+      body.appendChild(el('.goal-result', {}, [
+        tgt.kind === 'date'
+          ? el('.goal-eta.tg-eta', {}, [el('span.goal-eta-label', { text: t('tg_eta') + ' ' }), el('span.goal-eta-date', { text: etaText(tgt) })])
+          : el('.goal-eta.tg-eta', {}, [el('span.goal-eta-date', { class: tgt.kind === 'never' ? 'warn' : '', text: (tgt.kind === 'now' ? '✅ ' : '') + etaText(tgt) })]),
+        el('.tg-alone', { text: t('tg_alone') + ' ' + etaText(e.mine, true) }),
+      ]));
+    }
+    if (e.offline) body.appendChild(el('.goal-loan', { text: t('tg_offline') }));
+    else if (e.partnerTs && Date.now() - e.partnerTs > 3 * 86400000) body.appendChild(el('.goal-loan', { text: t('tg_updated', { date: formatDate(new Date(e.partnerTs).toISOString().slice(0, 10), { day: 'numeric', month: 'long' }) }) }));
+    body.appendChild(el('.goal-loan', { text: t('tg_privacy') }));
+    if (e.state !== 'left') actions.push(el('button.goal-together', { type: 'button', text: t('tg_change_sum'), onClick: () => changeSum() }));
+    actions.push(el('button.goal-del', {
+      type: 'button', text: t('tg_leave'),
+      onClick: async () => {
+        const ok = await choiceDialog(t('tg_leave_q'), [{ label: t('tg_leave'), value: true, danger: true }, { label: t('cancel'), value: false }]);
+        if (ok) { await together.leave(); toast(t('tg_left_toast')); }
+      },
+    }));
+    body.appendChild(el('.goal-actions', {}, actions));
+  });
+  return card;
+}
+
+function changeSum() {
+  const tg = together.state();
+  const input = el('input.select', { type: 'text', inputmode: 'numeric', value: String(tg.goal.amount || '') });
+  input.addEventListener('input', () => { input.value = input.value.replace(/[^\d]/g, ''); });
+  const save = el('button.btn-primary', { type: 'button', text: t('save') });
+  const body = el('.form', {}, [field(`${t('goal_amount')}, ${tg.goal.currency}`, input).row, el('.setting-hint', { text: t('tg_sum_hint') }), save]);
+  const m = sheet(t('tg_change_sum'), body);
+  save.addEventListener('click', async () => {
+    const v = parseInt(input.value, 10);
+    if (!v || v <= 0) { input.focus(); return; }
+    await together.setGoalAmount(v);
+    m.close();
+  });
+}
+
+async function startTogether(g) {
+  if (!together.apiUrl()) { toast(t('tg_no_server')); return; }
+  try {
+    await together.create(g);
+  } catch {
+    toast(t('tg_net_err'));
+    await store.setSetting('together', null);
+    return;
+  }
+  openInvite();
+}
+
+// Приглашение: отправить ссылку (системное «Поделиться») или скопировать код.
+export function openInvite() {
+  const tg = together.state();
+  if (!tg) return;
+  const code = together.inviteCode(tg);
+  const link = together.inviteLink(tg);
+  const msg = t('tg_share_msg', { goal: tg.goal.name });
+  const copy = async (text) => {
+    try { await navigator.clipboard.writeText(text); toast(t('tg_copied')); }
+    catch { codeBox.select(); }
+  };
+  const codeBox = el('textarea.tg-code', { readonly: true, rows: 4, text: code });
+  const body = el('.form', {}, [
+    el('.tg-invite-ic', { html: PEOPLE_SVG.replace(/width="18" height="18"/, 'width="34" height="34"') }),
+    el('.tg-invite-text', { text: t('tg_invite_text') }),
+    el('button.btn-primary', {
+      type: 'button', text: t('tg_share'),
+      onClick: async () => {
+        if (navigator.share) {
+          try { await navigator.share({ title: t('tg_title'), text: `${msg}\n${code}`, url: link }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+        }
+        copy(`${msg}\n${link}\n${code}`);
+      },
+    }),
+    field(t('tg_code_lbl'), codeBox).row,
+    el('button.rec-add.tg-copy', { type: 'button', text: t('tg_copy'), onClick: () => copy(code) }),
+  ]);
+  sheet(t('tg_invite_title'), body);
+}
+
+function joinByCodeBtn() {
+  return el('button.rec-add.tg-join-btn', { type: 'button', onClick: () => openJoinByCode() }, [
+    el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_join_code_btn') }),
+  ]);
+}
+
+export function openJoinByCode(prefill = '') {
+  const input = el('textarea.tg-code', { rows: 3, placeholder: t('tg_code_ph'), text: prefill });
+  const err = el('.form-error');
+  const btn = el('button.btn-primary', { type: 'button', text: t('tg_join_btn') });
+  const m = sheet(t('tg_join_title'), el('.form', {}, [input, err, btn]));
+  btn.addEventListener('click', async () => {
+    const inv = together.parseInvite(input.value);
+    if (!inv) { err.textContent = t('tg_bad_code'); return; }
+    m.close();
+    acceptInvite(inv);
+  });
+}
+
+function pendingInviteCard(rd) {
+  const inv = together.pendingInvite();
+  const ready = rd.ready;
+  return el('.card.goal-card.tg-card', {}, [
+    el('.tg-badge', {}, [el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_title') })]),
+    el('.goal-note', { text: ready ? t('tg_pending_ready') : t('tg_pending', { n: rd.left || 30, d: daysWord(rd.left || 30) }) }),
+    el('.goal-actions', {}, [
+      ready ? el('button.goal-together', { type: 'button', text: t('tg_join_btn'), onClick: () => acceptInvite(inv) }) : null,
+      el('button.goal-del', { type: 'button', text: t('delete'), onClick: () => together.dropPendingInvite() }),
+    ]),
+  ]);
+}
+
+// Ссылка открылась там, где записей нет (на iPhone — в Safari, а не в
+// приложении с экрана «Домой», у которого свои данные): показываем код и
+// объясняем, куда его вставить.
+export function showCodeForApp(inv) {
+  const codeBox = el('textarea.tg-code', { readonly: true, rows: 3, text: inv.code });
+  const body = el('.form', {}, [
+    el('.tg-invite-text', { text: t('tg_open_in_app') }),
+    codeBox,
+    el('button.btn-primary', { type: 'button', text: t('tg_copy'), onClick: async () => {
+      try { await navigator.clipboard.writeText(inv.code); toast(t('tg_copied')); } catch { codeBox.select(); }
+    } }),
+  ]);
+  sheet(t('tg_join_title'), body);
+}
+
+// Принять приглашение (из ссылки или кода).
+export async function acceptInvite(inv) {
+  const cur = together.state();
+  if (cur && cur.room === inv.room) { toast(t('tg_already')); return; }
+  const rd = store.forecastReadiness();
+  // Месяц пользования ещё не набрался — приглашение ждёт.
+  if (!rd.ready) {
+    await together.savePendingInvite(inv);
+    await choiceDialog(t('tg_pending', { n: rd.left || 30, d: daysWord(rd.left || 30) }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
+    return;
+  }
+  let goal;
+  try { goal = await together.peek(inv); } catch { toast(t('tg_net_err')); return; }
+  if (!goal) { toast(t('tg_expired')); await together.dropPendingInvite(); return; }
+  const ask = (msg) => choiceDialog(msg, [{ label: t('tg_join_btn'), value: true, primary: true }, { label: t('cancel'), value: false }]);
+  if (cur && !(await ask(t('tg_replace_q')))) return;
+  if (!(await ask(t('tg_join_q', { goal: goal.name, amount: money(goal.amount, goal.currency) })))) return;
+  if (cur) await together.leave();
+  try { await together.join(inv); } catch { toast(t('tg_net_err')); return; }
+  toast(t('tg_joined'));
 }

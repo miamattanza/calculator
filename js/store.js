@@ -1367,6 +1367,6 @@ export async function resetAll({ keepCategories = false } = {}) {
   for (const s of stores) await db.clear(s);
   // Регулярные платежи — тоже данные (иначе после сброса снова появились бы
   // запланированные операции).
-  for (const k of ['recurring', 'recurAsked', 'recurNoSuggest']) { await db.remove('settings', k); delete state.settings[k]; }
+  for (const k of ['recurring', 'recurAsked', 'recurNoSuggest', 'together', 'togetherInvite']) { await db.remove('settings', k); delete state.settings[k]; }
   await init(); // настройки (язык/тема/фон) сохраняются; категории пере-создаются, если удалены
 }

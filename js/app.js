@@ -9,7 +9,8 @@ import { renderHome, promptDuePending } from './views/transactions.js';
 import { renderRecurring } from './views/recurring.js';
 import { renderAnalytics } from './views/analytics.js';
 import { renderForecast, daysWord } from './views/forecast.js';
-import { renderPlanning } from './views/planning.js';
+import { renderPlanning, acceptInvite, showCodeForApp } from './views/planning.js';
+import * as together from './together.js';
 import { renderBudgets } from './views/budgets.js';
 import { renderSettings, applyTheme, applyIconsPlain, applyBackground, exportJSON } from './views/settings.js';
 import { maybeOnboard } from './onboarding.js';
@@ -309,6 +310,7 @@ async function main() {
   let dayNow = dateISO();
   const checkDay = () => {
     if (dateISO() !== dayNow) { dayNow = dateISO(); renderSection(); }   // «Сегодня/Завтра» в истории
+    together.sync().catch(() => {});   // «Копить вместе»: свои числа и срок партнёра
     // Регулярные платежи: за день до даты — запланированная операция.
     store.syncSeries().catch(() => {}).then(() => {
       if (document.visibilityState === 'visible') promptDuePending();
@@ -328,6 +330,25 @@ async function main() {
   setInterval(maybeAnnounceForecast, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(maybeAnnounceForecast, 1200); });
   store.subscribe(() => setTimeout(maybeAnnounceForecast, 1100));
+
+  // Ссылка-приглашение «Копить вместе» (#together=FT1.…).
+  const handleInviteHash = () => {
+    const m = location.hash.match(/^#together=(.+)$/);
+    if (!m) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    const inv = together.parseInvite(decodeURIComponent(m[1]));
+    if (!inv) return;
+    const go = () => {
+      // Здесь нет записей (на iPhone ссылка открылась в Safari, а данные — в
+      // приложении с экрана «Домой») — показываем код для вставки в приложении.
+      if (!store.forecastReadiness().first) { showCodeForApp(inv); return; }
+      goSection('planning');
+      setTimeout(() => acceptInvite(inv), 300);
+    };
+    if (!store.getState().settings.onboarded) setTimeout(go, 1500); else go();
+  };
+  window.addEventListener('hashchange', handleInviteHash);
+  setTimeout(handleInviteHash, 600);
 
   // Первый запуск — предложить выбрать язык, затем показать вводный тур.
   if (!store.getState().settings.langChosen) {
