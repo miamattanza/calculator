@@ -1412,6 +1412,9 @@ body.reordering .cat-viewport {
 .swipe-actions { position: absolute; top: 0; bottom: 0; inset-inline-end: 0; display: flex; will-change: transform; }
 .swipe-del, .swipe-hide { padding: 0 22px; border: none; font: inherit; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; display: flex; align-items: center; justify-content: center; }
 .swipe-del { background: var(--red); }
+/* «Удалить» без блока действий (конвертер, категории и др. — swipeDeleteRow):
+   за строкой справа, выезжает свайпом влево. */
+.swipe-wrap > .swipe-del { position: absolute; top: 0; bottom: 0; inset-inline-end: 0; will-change: transform; }
 /* «Скрыть» — у будущих запланированных, рядом с «Удалить». */
 .swipe-hide { background: #8E8E93; padding: 0 18px; }
 .swipe-comment { position: absolute; top: 0; bottom: 0; inset-inline-start: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--bg-elev); will-change: transform; }
