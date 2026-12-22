@@ -111,7 +111,7 @@ export function renderPlanning(root) {
   // Список целей.
   if (!goals.length) {
     root.appendChild(el('.empty-inline', { text: t('no_goals') }));
-    if (tgServer && !tgActive) root.appendChild(myCodeCard());
+    if (tgServer && !tgActive && !tgPending) root.appendChild(pasteInviteBtn());
     return;
   }
   for (const g of goals) {
@@ -184,7 +184,7 @@ export function renderPlanning(root) {
       ]),
     ]));
   }
-  if (tgServer && !tgActive) root.appendChild(myCodeCard());
+  if (tgServer && !tgActive && !tgPending) root.appendChild(pasteInviteBtn());
   if (tgOn) root.appendChild(el('button.tg-what', { type: 'button', text: t('tg_what_q'), onClick: () => openTogetherInfo() }));
 }
 
@@ -273,11 +273,11 @@ function togetherCard() {
     clear(body);
     const actions = [];
     if (e.state === 'waiting') {
-      body.appendChild(el('.goal-note', { text: t(tg.invitedCode ? 'tg_wait_reply' : 'tg_waiting') }));
-      actions.push(el('button.goal-together', { type: 'button', text: t('tg_resend'), onClick: () => openSendSheet(tg.goal) }));
+      body.appendChild(el('.goal-note', { text: t('tg_wait_accept') }));
+      actions.push(el('button.goal-together', { type: 'button', text: t('tg_resend'), onClick: () => openInvite() }));
     } else if (e.state === 'left') {
       body.appendChild(el('.goal-note.warn', { text: t('tg_left') }));
-      actions.push(el('button.goal-together', { type: 'button', text: t('tg_resend'), onClick: () => openSendSheet(tg.goal) }));
+      actions.push(el('button.goal-together', { type: 'button', text: t('tg_resend'), onClick: () => openInvite() }));
     } else if (e.state === 'partner_wait') {
       body.appendChild(el('.goal-note', { text: t('tg_partner_wait', { n: e.partnerLeft, d: daysWord(e.partnerLeft) }) }));
     } else if (e.state === 'me_wait') {
@@ -330,99 +330,62 @@ function changeSum() {
 
 function startTogether(g) {
   if (!together.apiUrl()) { toast(t('tg_no_server')); return; }
-  openSendSheet(g);
-}
-
-// Запасной путь: приглашение ссылкой/кодом через мессенджер.
-async function startByLink(g) {
-  try {
-    if (!together.state()) await together.create(g);
-  } catch {
-    toast(t('tg_net_err'));
-    await store.setSetting('together', null);
-    return;
-  }
-  openInvite();
+  (async () => {
+    try {
+      if (!together.state()) await together.create(g);
+    } catch {
+      toast(t('tg_net_err'));
+      await store.setSetting('together', null);
+      return;
+    }
+    openInvite();
+  })();
 }
 
 const BIG_PEOPLE = () => PEOPLE_SVG.replace(/width="18" height="18"/, 'width="34" height="34"');
-
-// Пригласить по коду партнёра — приглашение придёт прямо в его приложение.
-function openSendSheet(g) {
-  const kp = together.knownPartner();
-  const nameIn = el('input.select', { type: 'text', placeholder: t('tg_inv_name_ph'), value: together.myName(), maxlength: '40', autocomplete: 'given-name' });
-  const codeIn = el('input.select.tg-code-in', { type: 'text', placeholder: t('tg_inv_code_ph'), value: kp && kp.code ? together.formatCode(kp.code) : '', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', maxlength: '12' });
-  const err = el('.form-error');
-  const send = el('button.btn-primary', { type: 'button', text: t('tg_inv_send') });
-  const linkBtn = el('button.tg-old', { type: 'button', text: t('tg_inv_link') });
-  const body = el('.form', {}, [
-    el('.tg-invite-ic', { html: BIG_PEOPLE() }),
-    el('.tg-invite-text', { text: t('tg_inv_text', { goal: g.name }) }),
-    field(t('tg_inv_name'), nameIn).row,
-    field(t('tg_inv_code'), codeIn).row,
-    el('.setting-hint', { text: t('tg_inv_code_h') }),
-    err, send, linkBtn,
-  ]);
-  const m = sheet(t('tg_inv_title'), body);
-  send.addEventListener('click', async () => {
-    err.textContent = '';
-    const code = together.normCode(codeIn.value);
-    if (!code) { err.textContent = t('tg_inv_bad'); codeIn.focus(); return; }
-    if (code === together.myCode()) { err.textContent = t('tg_inv_self'); return; }
-    send.disabled = true;
-    const createdNow = !together.state();
-    try {
-      if (createdNow) await together.create(g);
-      await together.sendInvite(code, nameIn.value);
-      m.close();
-      toast(t('tg_inv_sent'));
-    } catch {
-      if (createdNow) await together.leave();
-      err.textContent = t('tg_net_err');
-      send.disabled = false;
-    }
-  });
-  linkBtn.addEventListener('click', async () => {
-    await together.setMyName(nameIn.value);
-    m.close();
-    startByLink(g);
-  });
-}
-
-// Мой личный код: его сообщают близкому, чтобы он прислал приглашение.
-function myCodeCard() {
-  const val = el('.tg-mycode-val', { text: together.formatCode(together.myCode()) || '…' });
-  together.ensureMyCode().then((c) => { val.textContent = together.formatCode(c); });
-  const copy = async () => {
-    const c = together.formatCode(await together.ensureMyCode());
-    try { await navigator.clipboard.writeText(c); toast(t('tg_copied')); } catch { toast(c); }
-  };
-  const share = async () => {
-    const c = together.formatCode(await together.ensureMyCode());
-    const text = t('tg_mycode_msg', { code: c });
-    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
-    try { await navigator.clipboard.writeText(text); toast(t('tg_copied')); } catch { toast(c); }
-  };
-  return el('.card.tg-mycode', {}, [
-    el('.tg-mycode-head', {}, [el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_mycode_t') })]),
-    val,
-    el('.tg-mycode-h', { text: t('tg_mycode_h') }),
-    el('.tg-mycode-btns', {}, [
-      el('button.tg-mycode-btn', { type: 'button', text: t('tg_copy'), onClick: copy }),
-      el('button.tg-mycode-btn', { type: 'button', text: t('tg_mycode_share'), onClick: share }),
-    ]),
-    el('button.tg-old', { type: 'button', text: t('tg_old_code'), onClick: () => openJoinByCode() }),
-  ]);
-}
-
-// ---- Входящие: приглашение и ответ ----------------------------------------
 const partnerLabel = (n) => (n && String(n).trim()) || t('tg_someone');
 
+// Приглашение: имя + «Отправить приглашение» → системное «Поделиться»
+// (WhatsApp, Telegram…). В сообщении — готовый текст и короткая ссылка.
+export function openInvite() {
+  const tg = together.state();
+  if (!tg) return;
+  const nameIn = el('input.select', { type: 'text', placeholder: t('tg_inv_name_ph'), value: together.myName(), maxlength: '40', autocomplete: 'given-name' });
+  const send = el('button.btn-primary', { type: 'button', text: t('tg_share') });
+  const body = el('.form', {}, [
+    el('.tg-invite-ic', { html: BIG_PEOPLE() }),
+    el('.tg-invite-text', { text: t('tg_share_text', { goal: tg.goal.name }) }),
+    field(t('tg_inv_name'), nameIn).row,
+    send,
+  ]);
+  const m = sheet(t('tg_invite_title'), body);
+  send.addEventListener('click', () => {
+    const name = nameIn.value.trim();
+    const link = together.inviteLink(tg);
+    const text = name ? t('tg_share_msg_n', { name, goal: tg.goal.name }) : t('tg_share_msg_1', { goal: tg.goal.name });
+    // «Поделиться» — сразу в обработчике нажатия (иначе iOS его не откроет).
+    const shared = navigator.share ? navigator.share({ text: text + '\n' + link }) : Promise.reject(new Error('no share'));
+    // Имя — в пакет, чтобы партнёр увидел «Миа приглашает…».
+    together.setMyName(name).then(() => together.sync({ force: true })).catch(() => {});
+    shared.then(() => { m.close(); toast(t('tg_inv_sent')); }).catch(async (e) => {
+      if (e && e.name === 'AbortError') return;
+      try { await navigator.clipboard.writeText(text + '\n' + link); m.close(); toast(t('tg_link_copied')); }
+      catch { toast(link); }
+    });
+  });
+}
+
 // Окно входящего приглашения: «Миа приглашает копить вместе — Принять / Отклонить».
-function showIncoming(pend) {
+async function showIncoming(pend) {
+  const inv = { api: pend.api, room: pend.room, key: pend.key, seed: pend.seed };
+  let info = { goal: pend.goal, name: pend.from && pend.from.name };
+  if (!info.goal) {
+    try { info = (await together.peekInvite(inv)) || info; } catch { /* нет сети — покажем без цели */ }
+    if (info.goal) await together.savePendingInvite(inv, { from: { name: info.name || '' }, goal: info.goal });
+  }
   const rd = store.forecastReadiness();
-  const name = partnerLabel(pend.from && pend.from.name);
-  const g = pend.goal || {};
+  const name = partnerLabel(info.name);
+  const g = info.goal || {};
   const nameIn = el('input.select', { type: 'text', placeholder: t('tg_inv_name_ph'), value: together.myName(), maxlength: '40', autocomplete: 'given-name' });
   const accept = el('button.btn-primary', { type: 'button', text: t('tg_accept') });
   const decline = el('button.tg-decline', { type: 'button', text: t('tg_decline') });
@@ -440,28 +403,30 @@ function showIncoming(pend) {
     accept.addEventListener('click', async () => {
       await together.setMyName(nameIn.value);
       m.close();
+      const p = together.pendingInvite() || pend;
       if (!store.forecastReadiness().ready) {
         await choiceDialog(t('tg_pending_from', { name, goal: g.name || '—', n: rd.left || 30, d: daysWord(rd.left || 30) }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
       } else {
-        await acceptPending(pend);
+        await acceptPending(p);
       }
       resolve();
     });
     decline.addEventListener('click', async () => {
+      await together.setMyName(nameIn.value);
       m.close();
-      await declinePending(pend);
+      await declinePending(together.pendingInvite() || pend);
       resolve();
     });
   });
 }
 
 async function declinePending(pend) {
-  if (pend.from) await together.replyInvite({ id: pend.room, from: pend.from }, false).catch(() => {});
+  try { await together.decline({ api: pend.api, room: pend.room, key: pend.key }); } catch { /* офлайн — приглашение истечёт само */ }
   await together.dropPendingInvite();
   toast(t('tg_declined'));
 }
 
-// Принять сохранённое приглашение (из приложения): войти и ответить отправителю.
+// Принять: войти в совместную цель (пригласивший увидит «Аня приняла»).
 async function acceptPending(pend) {
   const inv = { api: pend.api, room: pend.room, key: pend.key };
   const cur = together.state();
@@ -475,86 +440,101 @@ async function acceptPending(pend) {
     if (e && e.message === 'expired') { toast(t('tg_expired')); await together.dropPendingInvite(); } else toast(t('tg_net_err'));
     return;
   }
-  if (pend.from) {
-    await together.replyInvite({ id: inv.room, from: pend.from }, true).catch(() => {});
-    await together.rememberPartner(pend.from.code, pend.from.name, inv.room);
-  }
   toast(t('tg_joined'));
 }
 
-// Ответ на моё приглашение.
-async function showReply(msg) {
-  const tg = together.state();
-  if (!tg || msg.id !== tg.room) return;
-  const name = partnerLabel(msg.name);
-  if (msg.ok) {
-    await together.rememberPartner(msg.code, msg.name, tg.room);
-    together.sync({ force: true }).catch(() => {});
-    await choiceDialog('🎉 ' + t('tg_reply_ok', { name, goal: tg.goal.name }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
-  } else {
-    await together.leave();
-    await choiceDialog(t('tg_reply_no', { name, goal: tg.goal.name }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
-  }
+// Приглашение открыто (ссылкой, из Safari или вставкой) — сохранить и спросить.
+export async function receiveInvite(inv) {
+  const cur = together.state();
+  if (cur && cur.room === inv.room) { toast(t('tg_already')); return; }
+  await together.savePendingInvite(inv);
+  await showIncoming(together.pendingInvite());
 }
 
-// Проверить «почтовый ящик»: при запуске, при возврате и раз в минуту.
-// Не перебивает открытые окна — подождёт следующей проверки.
-let inboxBusy = false;
-export async function processInbox({ force = false } = {}) {
-  if (inboxBusy || !together.apiUrl()) return;
+// Вставить приглашение из буфера (если приложение не подхватило его само).
+function pasteInviteBtn() {
+  return el('button.tg-old', {
+    type: 'button', text: t('tg_paste_btn'),
+    onClick: async () => {
+      let text = '';
+      try { text = await navigator.clipboard.readText(); } catch { /* нет доступа — окно со вставкой */ }
+      const inv = text ? await together.parseAny(text) : null;
+      if (inv) { receiveInvite(inv); return; }
+      openJoinByCode(text);
+    },
+  });
+}
+
+// События совместной цели: передача из Safari, «принял», «отклонил».
+// При запуске, при возврате и раз в минуту; не перебивает открытые окна.
+let tgBusy = false;
+export async function processTogether() {
+  if (tgBusy || !together.apiUrl()) return;
   if (!store.getState().settings.onboarded) return;
   if (document.visibilityState !== 'visible') return;
-  if (document.querySelector('.tour-overlay, .onboard-backdrop, .alert-backdrop, .sheet-backdrop')) return;
-  inboxBusy = true;
+  if (document.querySelector('.tour-overlay, .onboard-backdrop, .alert-backdrop, .sheet-backdrop, .tg-landing')) return;
+  tgBusy = true;
   try {
-    await together.ensureMyCode();
-    let items = [];
-    try { items = await together.checkInbox({ force }); } catch { return; }
-    for (const { slot, msg } of items) {
-      await together.clearInbox(slot);
-      if (slot === 'a' && msg && msg.t === 'invite') {
-        const inv = together.inviteFromMsg(msg);
-        const cur = together.state();
-        if (!inv || (cur && cur.room === inv.room)) continue;
-        // Сначала сохраняем — приглашение не пропадёт, даже если окно закроют.
-        await together.savePendingInvite(inv, { from: msg.from, goal: msg.goal });
-        if (msg.from && msg.from.code) await together.rememberPartner(msg.from.code, msg.from.name);
-        await showIncoming(together.pendingInvite());
-      } else if (slot === 'b' && msg && msg.t === 'reply') {
-        await showReply(msg);
-      }
+    const tg = together.state();
+    if (tg && tg.justJoined) {
+      await together.clearFlags('justJoined');
+      await choiceDialog('🎉 ' + t('tg_reply_ok', { name: partnerLabel(tg.partnerName), goal: tg.goal.name }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
+      return;
     }
-  } finally { inboxBusy = false; }
+    if (tg && tg.declinedBy != null) {
+      const goal = tg.goal.name;
+      await together.leave();
+      await choiceDialog(t('tg_reply_no', { name: partnerLabel(tg.declinedBy), goal }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
+      return;
+    }
+    // Приглашение, открытое в Safari на этом телефоне.
+    let seed = null;
+    try { seed = await together.takeHandoff(); } catch { /* офлайн */ }
+    if (!seed) return;
+    const inv = await together.fromSeed(seed);
+    const cur = together.state();
+    const pend = together.pendingInvite();
+    if (cur && cur.room === inv.room) return;            // это моё же приглашение (одна сеть) — не трогаем
+    await together.clearHandoff();
+    if (pend && pend.room === inv.room) return;           // уже ждёт в «Планировании»
+    await receiveInvite(inv);
+  } finally { tgBusy = false; }
 }
 
-// Приглашение: отправить ссылку (системное «Поделиться») или скопировать код.
-export function openInvite() {
-  const tg = together.state();
-  if (!tg) return;
-  const code = together.inviteCode(tg);
-  const link = together.inviteLink(tg);
-  const msg = t('tg_share_msg', { goal: tg.goal.name });
-  const copy = async (text) => {
-    try { await navigator.clipboard.writeText(text); toast(t('tg_copied')); }
-    catch { codeBox.select(); }
+// Страница приглашения в Safari (на iPhone ссылка из мессенджера открывается
+// не в приложении): «Миа приглашает… → Открыть в „Финансах“».
+export async function showLanding(inv) {
+  const wrap = el('.tg-landing', { role: 'dialog', 'aria-modal': 'true' });
+  const box = el('.tg-landing-box');
+  wrap.appendChild(box);
+  document.body.appendChild(wrap);
+  const render = (info) => {
+    clear(box);
+    const name = partnerLabel(info && info.name);
+    const g = info && info.goal;
+    const openBtn = el('button.btn-primary', { type: 'button', text: t('tg_land_open') });
+    box.append(
+      el('img.tg-landing-icon', { src: 'icons/icon-192.png', alt: '' }),
+      el('.tg-in-title', { text: info ? t('tg_in_title', { name }) : t('tg_land_generic') }),
+      g ? el('.tg-in-goal', {}, [el('span.tg-in-goal-name', { text: g.name }), el('span.tg-in-goal-sum', { text: money(g.amount || 0, g.currency || 'USD') })]) : null,
+      el('.tg-invite-text', { text: t('tg_in_privacy') }),
+      openBtn,
+    );
+    openBtn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(together.inviteLink({ seed: inv.seed })); } catch { /* не обязательно */ }
+      try { await together.putHandoff(inv.seed); } catch { /* тогда — «Вставить приглашение» в приложении */ }
+      clear(box);
+      box.append(
+        el('img.tg-landing-icon', { src: 'icons/icon-192.png', alt: '' }),
+        el('.tg-in-title', { text: t('tg_land_done_t') }),
+        el('.tg-invite-text', { text: t('tg_land_done') }),
+        el('.tg-land-hint', { text: t('tg_land_install') }),
+        el('.tg-land-hint', { text: t('tg_land_fallback') }),
+      );
+    });
   };
-  const codeBox = el('textarea.tg-code', { readonly: true, rows: 4, text: code });
-  const body = el('.form', {}, [
-    el('.tg-invite-ic', { html: PEOPLE_SVG.replace(/width="18" height="18"/, 'width="34" height="34"') }),
-    el('.tg-invite-text', { text: t('tg_invite_text') }),
-    el('button.btn-primary', {
-      type: 'button', text: t('tg_share'),
-      onClick: async () => {
-        if (navigator.share) {
-          try { await navigator.share({ title: t('tg_title'), text: `${msg}\n${code}`, url: link }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
-        }
-        copy(`${msg}\n${link}\n${code}`);
-      },
-    }),
-    field(t('tg_code_lbl'), codeBox).row,
-    el('button.rec-add.tg-copy', { type: 'button', text: t('tg_copy'), onClick: () => copy(code) }),
-  ]);
-  sheet(t('tg_invite_title'), body);
+  render(null);
+  try { const info = await together.peekInvite(inv); render(info); } catch { /* без имени и цели */ }
 }
 
 export function openJoinByCode(prefill = '') {
@@ -563,66 +543,32 @@ export function openJoinByCode(prefill = '') {
   const btn = el('button.btn-primary', { type: 'button', text: t('tg_join_btn') });
   const m = sheet(t('tg_join_title'), el('.form', {}, [input, err, btn]));
   btn.addEventListener('click', async () => {
-    const inv = together.parseInvite(input.value);
+    const inv = await together.parseAny(input.value);
     if (!inv) { err.textContent = t('tg_bad_code'); return; }
     m.close();
-    acceptInvite(inv);
+    receiveInvite(inv);
   });
 }
 
 function pendingInviteCard(rd) {
   const inv = together.pendingInvite();
   const ready = rd.ready;
-  const fromApp = !!inv.from;   // пришло в приложение (есть имя и цель)
   const name = partnerLabel(inv.from && inv.from.name);
   const g = inv.goal;
-  const text = fromApp
-    ? (ready ? t('tg_pending_from_ready', { name, goal: (g && g.name) || '—' }) : t('tg_pending_from', { name, goal: (g && g.name) || '—', n: rd.left || 30, d: daysWord(rd.left || 30) }))
+  const text = g
+    ? (ready ? t('tg_pending_from_ready', { name, goal: g.name || '—' }) : t('tg_pending_from', { name, goal: g.name || '—', n: rd.left || 30, d: daysWord(rd.left || 30) }))
     : (ready ? t('tg_pending_ready') : t('tg_pending', { n: rd.left || 30, d: daysWord(rd.left || 30) }));
   return el('.card.goal-card.tg-card', {}, [
     el('.tg-badge', {}, [el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_title') })]),
     g ? el('.goal-head', {}, [el('.goal-name', { text: g.name }), el('.goal-amount', { text: money(g.amount || 0, g.currency || store.baseCurrency()) })]) : null,
     el('.goal-note', { text }),
     el('.goal-actions', {}, [
-      ready ? el('button.goal-together', { type: 'button', text: t('tg_accept'), onClick: () => (fromApp ? acceptPending(inv) : acceptInvite(inv)) }) : null,
-      el('button.goal-del', { type: 'button', text: t('tg_decline'), onClick: () => (fromApp ? declinePending(inv) : together.dropPendingInvite()) }),
+      ready ? el('button.goal-together', { type: 'button', text: t('tg_accept'), onClick: () => acceptPending(inv) }) : null,
+      el('button.goal-del', { type: 'button', text: t('tg_decline'), onClick: () => declinePending(inv) }),
     ]),
   ]);
 }
 
-// Ссылка открылась там, где записей нет (на iPhone — в Safari, а не в
-// приложении с экрана «Домой», у которого свои данные): показываем код и
-// объясняем, куда его вставить.
-export function showCodeForApp(inv) {
-  const codeBox = el('textarea.tg-code', { readonly: true, rows: 3, text: inv.code });
-  const body = el('.form', {}, [
-    el('.tg-invite-text', { text: t('tg_open_in_app') }),
-    codeBox,
-    el('button.btn-primary', { type: 'button', text: t('tg_copy'), onClick: async () => {
-      try { await navigator.clipboard.writeText(inv.code); toast(t('tg_copied')); } catch { codeBox.select(); }
-    } }),
-  ]);
-  sheet(t('tg_join_title'), body);
-}
-
-// Принять приглашение (из ссылки или кода).
-export async function acceptInvite(inv) {
-  const cur = together.state();
-  if (cur && cur.room === inv.room) { toast(t('tg_already')); return; }
-  const rd = store.forecastReadiness();
-  // Месяц пользования ещё не набрался — приглашение ждёт.
-  if (!rd.ready) {
-    await together.savePendingInvite(inv);
-    await choiceDialog(t('tg_pending', { n: rd.left || 30, d: daysWord(rd.left || 30) }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
-    return;
-  }
-  let goal;
-  try { goal = await together.peek(inv); } catch { toast(t('tg_net_err')); return; }
-  if (!goal) { toast(t('tg_expired')); await together.dropPendingInvite(); return; }
-  const ask = (msg) => choiceDialog(msg, [{ label: t('tg_join_btn'), value: true, primary: true }, { label: t('cancel'), value: false }]);
-  if (cur && !(await ask(t('tg_replace_q')))) return;
-  if (!(await ask(t('tg_join_q', { goal: goal.name, amount: money(goal.amount, goal.currency) })))) return;
-  if (cur) await together.leave();
-  try { await together.join(inv); } catch { toast(t('tg_net_err')); return; }
-  toast(t('tg_joined'));
-}
+// Старые ссылки (#together=FT1.…) — тот же путь, что и новые.
+export function showCodeForApp(inv) { showLanding(inv); }
+export async function acceptInvite(inv) { await receiveInvite(inv); }

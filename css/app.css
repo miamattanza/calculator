@@ -1784,6 +1784,13 @@ body.reordering .entry-keypad.rec-drop .key-rec .key0-inner { transform: rotateY
   text-decoration: underline; text-underline-offset: 3px; }
 .tg-code-in { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 1.5px; text-transform: uppercase; }
 .tg-code-in::placeholder { font-family: -apple-system, system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+/* Страница приглашения в Safari (поверх всего, в том числе первого запуска). */
+.tg-landing { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+  padding: calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); background: var(--bg); overflow-y: auto; }
+.tg-landing-box { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 16px; text-align: center; }
+.tg-landing-icon { width: 84px; height: 84px; margin: 0 auto; border-radius: 20px; box-shadow: 0 6px 20px rgba(0, 0, 0, .12); }
+.tg-landing .btn-primary { width: 100%; margin-top: 4px; }
+.tg-land-hint { font-size: 14px; line-height: 1.45; color: var(--text-3); }
 /* Входящее приглашение. */
 .tg-in-title { font-size: 20px; font-weight: 700; text-align: center; color: var(--text); line-height: 1.3; }
 .tg-in-goal { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--fill); }

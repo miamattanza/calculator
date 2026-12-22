@@ -56,8 +56,20 @@ async function open(d, k) {
 export function inviteCode(tg = state()) {
   return CODE_PREFIX + b64u(new TextEncoder().encode(JSON.stringify({ a: tg.api, r: tg.room, k: tg.key })));
 }
+const appBase = () => location.origin + location.pathname.replace(/[^/]*$/, '');
+// Короткая ссылка: #t=<seed> (22 символа). Из seed выводятся комната и ключ.
 export function inviteLink(tg = state()) {
-  return location.origin + location.pathname.replace(/[^/]*$/, '') + '#together=' + inviteCode(tg);
+  return appBase() + (tg.seed ? '#t=' + tg.seed : '#together=' + inviteCode(tg));
+}
+const sha = async (str) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)));
+export async function fromSeed(seed, api = apiUrl()) {
+  return { api, room: b64u((await sha('ftr:' + seed)).slice(0, 16)), key: b64u(await sha('ftk:' + seed)), seed };
+}
+// Найти приглашение в тексте: короткая ссылка (#t=…) или старый код FT1.
+export async function parseAny(text) {
+  const m = String(text || '').match(/[#&?]t=([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/);
+  if (m) return fromSeed(m[1]);
+  return parseInvite(text);
 }
 // Разобрать код (или целую ссылку / сообщение, где он встречается).
 export function parseInvite(text) {
@@ -137,7 +149,7 @@ async function save(tg) { await store.setSetting('together', tg); }
 // Отправить свои числа (если изменились или давно не отправляли).
 async function push(tg, { force = false } = {}) {
   const me = await myNumbers(tg);
-  const payload = { v: 1, ...me, goal: tg.goal };
+  const payload = { v: 1, ...me, goal: tg.goal, name: myName() };
   const hash = JSON.stringify(payload);
   const now = Date.now();
   if (!force && hash === tg.pushHash && now - (tg.lastPush || 0) < PUSH_STALE_MS) return false;
@@ -155,8 +167,17 @@ async function pull(tg) {
   let goalChanged = false;
   if (other && other.d) {
     const p = await open(other.d, tg.key);
+    if (p.declined) {
+      // Партнёр отклонил приглашение — экран покажет это и закроет цель.
+      tg.declinedBy = p.name || '';
+      tg.partner = null;
+      tg.lastPull = Date.now();
+      return false;
+    }
+    if (!tg.seen && tg.slot === 'a') tg.justJoined = true;   // «Аня приняла приглашение»
     tg.partner = { p, ts: other.ts };
     tg.seen = true;
+    if (p.name) tg.partnerName = p.name;
     if (p.goal && (p.goal.ts || 0) > (tg.goal.ts || 0)) { tg.goal = p.goal; goalChanged = true; }
   } else {
     tg.partner = null;
@@ -192,7 +213,7 @@ export function sync({ force = false } = {}) {
 // Создать совместную цель из своей цели. Возвращает состояние.
 export async function create(goal) {
   const tg = {
-    api: apiUrl(), room: b64u(rand(16)), key: b64u(rand(32)), slot: 'a', srcId: goal.id || null,
+    ...(await fromSeed(b64u(rand(16)))), slot: 'a', srcId: goal.id || null,
     goal: { name: goal.name, amount: Number(goal.amount) || 0, currency: goal.currency || store.baseCurrency(), ts: Date.now() },
     partner: null, seen: false, createdAt: Date.now(),
   };
@@ -216,7 +237,7 @@ export async function join(inv) {
   const r = await api(tg, 'GET');
   if (!r.a || !r.a.d) throw new Error('expired');
   const p = await open(r.a.d, inv.key);
-  tg.goal = p.goal; tg.partner = { p, ts: r.a.ts }; tg.seen = true;
+  tg.goal = p.goal; tg.partner = { p, ts: r.a.ts }; tg.seen = true; tg.partnerName = p.name || '';
   await push(tg, { force: true });
   tg.lastPull = Date.now();
   await store.setSetting('togetherInvite', null);
@@ -238,7 +259,7 @@ export async function leave() {
 }
 
 export async function savePendingInvite(inv, extra = {}) {
-  await store.setSetting('togetherInvite', { api: inv.api, room: inv.room, key: inv.key, at: Date.now(), from: extra.from || null, goal: extra.goal || null });
+  await store.setSetting('togetherInvite', { api: inv.api, room: inv.room, key: inv.key, seed: inv.seed || null, at: Date.now(), from: extra.from || null, goal: extra.goal || null });
 }
 export async function dropPendingInvite() { await store.setSetting('togetherInvite', null); }
 
@@ -270,103 +291,50 @@ export async function estimate() {
   return res;
 }
 
-// ---- Приглашение прямо в приложении (по личному коду) ------------------------
-// У каждого телефона есть короткий личный код (8 символов, «K7MQ-4QXR»). Из
-// кода выводится (PBKDF2) адрес «почтового ящика» на том же сервере (комната
-// с ячейками a — входящее приглашение, b — ответ на моё приглашение) и ключ
-// шифрования. Сервер видит только адрес-хэш и шифр; подобрать код по адресу
-// дорого (150 000 итераций PBKDF2 на попытку). Отдельный сервер не нужен.
-const CODE_ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';   // без 0/O, 1/I/L
-const CODE_LEN = 8;
-const INBOX_MIN_MS = 30 * 1000;
-
-export function myCode() { return store.getState().settings.tgMyCode || null; }
-export async function ensureMyCode() {
-  let c = myCode();
-  if (!c) {
-    const r = rand(CODE_LEN);
-    c = Array.from(r, (b) => CODE_ABC[b % CODE_ABC.length]).join('');
-    await store.setSetting('tgMyCode', c);
-  }
-  return c;
-}
-export const formatCode = (c) => (c ? c.slice(0, 4) + '-' + c.slice(4) : '');
-// Код из ввода: регистр, пробелы и дефисы не важны; O→0 не бывает (нет в алфавите).
-export function normCode(text) {
-  const c = String(text || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-  if (c.length !== CODE_LEN || [...c].some((ch) => !CODE_ABC.includes(ch))) return null;
-  return c;
-}
+// ---- Имя (его видит партнёр) ---------------------------------------------------
 export const myName = () => store.getState().settings.tgMyName || '';
 export const setMyName = (n) => store.setSetting('tgMyName', String(n || '').trim().slice(0, 40));
-export const knownPartner = () => store.getState().settings.tgPartner || null;
 
-const boxCache = new Map();
-async function inboxOf(code) {
-  if (boxCache.has(code)) return boxCache.get(code);
-  const enc = new TextEncoder();
-  const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
-  const bits = new Uint8Array(await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('fintracker-inbox-v1'), iterations: 150000 }, base, 384));
-  const box = { room: b64u(bits.slice(0, 16)), key: b64u(bits.slice(16, 48)) };
-  boxCache.set(code, box);
-  return box;
-}
-const boxApi = (box) => ({ api: apiUrl(), room: box.room });
-
-// Отправить приглашение партнёру по его коду (совместная цель уже создана).
-export async function sendInvite(partnerCode, name) {
+// Снять флаги событий («принял», «отклонил») после показа.
+export async function clearFlags(...keys) {
   const tg = state();
-  if (!tg) throw new Error('no state');
-  const me = await ensureMyCode();
-  if (name != null) await setMyName(name);
-  const box = await inboxOf(partnerCode);
-  const msg = { t: 'invite', id: tg.room, from: { name: myName(), code: me }, inv: { a: tg.api, r: tg.room, k: tg.key }, goal: tg.goal, ts: Date.now() };
-  await api(boxApi(box), 'PUT', '/a', await seal(msg, box.key));
-  const kp = knownPartner();
-  await store.setSetting('tgPartner', { code: partnerCode, name: kp && kp.code === partnerCode ? kp.name : '' });
-  await save({ ...state(), invitedCode: partnerCode });
+  if (!tg) return;
+  const next = { ...tg };
+  keys.forEach((k) => { delete next[k]; });
+  await save(next);
 }
 
-// Ответить пригласившему: принято / отклонено (в его ячейку b).
-export async function replyInvite(msg, ok) {
-  if (!msg || !msg.from || !msg.from.code) return;
-  const box = await inboxOf(msg.from.code);
-  const me = await ensureMyCode();
-  await api(boxApi(box), 'PUT', '/b', await seal({ t: 'reply', id: msg.id, ok: !!ok, name: myName(), code: me, ts: Date.now() }, box.key));
+// Цель и имя пригласившего — для окна «Миа приглашает…».
+export async function peekInvite(inv) {
+  const r = await api(inv, 'GET');
+  if (!r.a || !r.a.d) return null;
+  const p = await open(r.a.d, inv.key);
+  return { goal: p.goal || null, name: p.name || '' };
 }
 
-// Проверить свой ящик. Возвращает расшифрованные сообщения [{slot, msg}].
-let inboxAt = 0;
-export async function checkInbox({ force = false } = {}) {
-  const code = myCode();
-  if (!apiUrl() || !code) return [];
-  if (!force && Date.now() - inboxAt < INBOX_MIN_MS) return [];
-  inboxAt = Date.now();
-  const box = await inboxOf(code);
-  const r = await api(boxApi(box), 'GET');
-  const out = [];
-  for (const slot of ['a', 'b']) {
-    if (!r[slot] || !r[slot].d) continue;
-    try { out.push({ slot, msg: await open(r[slot].d, box.key) }); } catch { /* чужой шифр — пропускаем */ }
-  }
-  return out;
-}
-export async function clearInbox(slot) {
-  const code = myCode();
-  if (!code) return;
-  const box = await inboxOf(code);
-  try { await api(boxApi(box), 'DELETE', '/' + slot); } catch { /* истечёт сама */ }
+// Отклонить: пригласивший увидит «Аня: приглашение отклонено».
+export async function decline(inv) {
+  await api(inv, 'PUT', '/b', await seal({ v: 1, declined: true, name: myName(), ts: Date.now() }, inv.key));
 }
 
-// Запомнить имя партнёра (из приглашения или ответа).
-export async function rememberPartner(code, name, room) {
-  if (code) await store.setSetting('tgPartner', { code, name: name || '' });
-  const tg = state();
-  if (tg && room && tg.room === room && name) await save({ ...tg, partnerName: name });
+// ---- Передача приглашения из Safari в приложение (тот же телефон) -------------
+// На iPhone ссылка из мессенджера открывается в Safari, а данные — в приложении
+// с экрана «Домой». Safari оставляет приглашение на сервере под хэшем
+// IP-адреса (живёт 2 часа), приложение при запуске его забирает.
+const utf8b64 = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
+const b64utf8 = (s) => JSON.parse(new TextDecoder().decode(unb64u(s)));
+export async function putHandoff(seed) {
+  const res = await fetch(apiUrl() + '/h', { method: 'PUT', body: utf8b64({ s: seed, ts: Date.now() }), cache: 'no-store', headers: { 'Content-Type': 'text/plain' } });
+  if (!res.ok) throw new Error('http ' + res.status);
 }
-export function inviteFromMsg(msg) {
-  const o = msg && msg.inv;
-  if (!o || !/^https:\/\//.test(o.a) || !/^[A-Za-z0-9_-]{22,64}$/.test(o.r) || !o.k) return null;
-  return { api: o.a, room: o.r, key: o.k };
+export async function takeHandoff() {
+  if (!apiUrl()) return null;
+  const res = await fetch(apiUrl() + '/h', { cache: 'no-store' });
+  if (!res.ok) return null;   // сервер ещё старый — тогда работает «Вставить приглашение»
+  const v = await res.json();
+  if (!v || !v.d) return null;
+  try { const o = b64utf8(v.d); return o && typeof o.s === 'string' && /^[A-Za-z0-9_-]{22}$/.test(o.s) ? o.s : null; } catch { return null; }
+}
+export async function clearHandoff() {
+  try { await fetch(apiUrl() + '/h', { method: 'DELETE', cache: 'no-store' }); } catch { /* истечёт сама */ }
 }

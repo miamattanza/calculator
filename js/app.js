@@ -9,7 +9,7 @@ import { renderHome, promptDuePending } from './views/transactions.js';
 import { renderRecurring } from './views/recurring.js';
 import { renderAnalytics } from './views/analytics.js';
 import { renderForecast, daysWord } from './views/forecast.js';
-import { renderPlanning, acceptInvite, showCodeForApp, processInbox } from './views/planning.js';
+import { renderPlanning, receiveInvite, showLanding, processTogether } from './views/planning.js';
 import * as together from './together.js';
 import { renderBudgets } from './views/budgets.js';
 import { renderSettings, applyTheme, applyIconsPlain, applyBackground, exportJSON } from './views/settings.js';
@@ -311,7 +311,7 @@ async function main() {
   const checkDay = () => {
     if (dateISO() !== dayNow) { dayNow = dateISO(); renderSection(); }   // «Сегодня/Завтра» в истории
     together.sync().catch(() => {});   // «Копить вместе»: свои числа и срок партнёра
-    processInbox().catch(() => {});    // приглашения и ответы — прямо в приложении
+    processTogether().catch(() => {}); // «принял/отклонил» и приглашение, открытое в Safari
     // Регулярные платежи: за день до даты — запланированная операция.
     store.syncSeries().catch(() => {}).then(() => {
       if (document.visibilityState === 'visible') promptDuePending();
@@ -332,25 +332,24 @@ async function main() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(maybeAnnounceForecast, 1200); });
   store.subscribe(() => setTimeout(maybeAnnounceForecast, 1100));
 
-  // Ссылка-приглашение «Копить вместе» (#together=FT1.…).
-  const handleInviteHash = () => {
-    const m = location.hash.match(/^#together=(.+)$/);
-    if (!m) return;
+  // Ссылка-приглашение «Копить вместе» (#t=… или старая #together=FT1.…).
+  const handleInviteHash = async () => {
+    if (!/^#(t|together)=/.test(location.hash)) return;
+    const raw = decodeURIComponent(location.hash);
     history.replaceState(null, '', location.pathname + location.search);
-    const inv = together.parseInvite(decodeURIComponent(m[1]));
+    const inv = await together.parseAny(raw);
     if (!inv) return;
-    const go = () => {
-      // Здесь нет записей (на iPhone ссылка открылась в Safari, а данные — в
-      // приложении с экрана «Домой») — показываем код для вставки в приложении.
-      if (!store.forecastReadiness().first) { showCodeForApp(inv); return; }
-      goSection('planning');
-      setTimeout(() => acceptInvite(inv), 300);
-    };
+    // Это приложение (с экрана «Домой») или браузер, где уже ведётся учёт, —
+    // сразу «Принять / Отклонить». Иначе (на iPhone ссылка открылась в Safari,
+    // а данные — в приложении) — страница приглашения с «Открыть в „Финансах“».
+    const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    if (!standalone && !store.forecastReadiness().first) { showLanding(inv); return; }
+    const go = () => { goSection('planning'); setTimeout(() => receiveInvite(inv), 300); };
     if (!store.getState().settings.onboarded) setTimeout(go, 1500); else go();
   };
   window.addEventListener('hashchange', handleInviteHash);
   setTimeout(handleInviteHash, 600);
-  setTimeout(() => processInbox({ force: true }).catch(() => {}), 2500);
+  setTimeout(() => processTogether().catch(() => {}), 2500);
 
   // Первый запуск — предложить выбрать язык, затем показать вводный тур.
   if (!store.getState().settings.langChosen) {
