@@ -1864,10 +1864,8 @@ button.avg-card:active { opacity: .85; }
 .fav-btn.on { background: color-mix(in srgb, var(--red) 14%, var(--fill)); }
 .fav-btn.on .fav-slash { stroke: var(--red); }
 .fav-btn.on svg path:first-of-type { opacity: .55; }
-.split-btn { height: 30px; padding: 0 12px 0 10px; border: 0; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px;
-  background: var(--fill); color: var(--text-2); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .2s, color .2s; }
-.split-btn .split-ic { font-size: 17px; font-weight: 700; line-height: 1; }
-.split-btn.on { background: var(--accent); color: #fff; }
-.split-btn:active { opacity: .65; }
+.split-btn .split-ic { display: inline-flex; align-items: center; font-size: 13px; font-weight: 800; line-height: 1; letter-spacing: -.5px; }
+.split-btn .split-ic sup { font-size: 11px; transform: translateY(-3px); }
+.split-btn .split-ic sub { font-size: 11px; transform: translateY(3px); }
 .trx-amount.split .trx-amount-orig { color: var(--accent); }
 .search-summary-full { font-weight: 600; color: var(--accent); }

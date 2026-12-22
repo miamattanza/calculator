@@ -188,8 +188,9 @@ export function openSearch(initial = {}) {
     setNoFav(!f.noFav);
     toast(t(f.noFav ? 'fav_excl_on' : 'fav_excl_off'));
   });
-  const splitBtn = el('button.split-btn', { type: 'button', 'aria-label': t('split_btn') }, [
-    el('span.split-ic', { 'aria-hidden': 'true', text: '÷' }), el('span', { text: t('split_btn') }),
+  // Круглая кнопка «½» (как соседние); при нажатии — подсказка, что она делает.
+  const splitBtn = el('button.day-bars-btn.split-btn', { type: 'button', 'aria-label': t('split_btn'), title: t('split_btn') }, [
+    el('span.split-ic', { 'aria-hidden': 'true', html: '<sup>1</sup>⁄<sub>2</sub>' }),
   ]);
   const syncSplit = () => { splitBtn.classList.toggle('on', f.split); splitBtn.setAttribute('aria-pressed', f.split ? 'true' : 'false'); };
   splitBtn.addEventListener('click', () => {
