@@ -1832,3 +1832,8 @@ body.reordering .entry-keypad.rec-drop .key-rec .key0-inner { transform: rotateY
 .goal-together.locked > span:first-child { opacity: .8; }
 .tg-lock-inline { display: inline-flex; margin-left: 4px; }
 .tg-lock-inline svg { display: block; }
+/* Напоминание о ждущем приглашении. */
+.tg-remind { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 9px 14px; border: none; border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); font: inherit; font-size: 15px; font-weight: 600; }
+.tg-remind:active { opacity: .75; }
+.tg-remind-set { margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--text-2); }

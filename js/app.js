@@ -348,6 +348,11 @@ async function main() {
     if (!store.getState().settings.onboarded) setTimeout(go, 1500); else go();
   };
   window.addEventListener('hashchange', handleInviteHash);
+  // Нажали на уведомление «Копить вместе» — открыть «Планирование».
+  if (location.hash === '#planning') { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => goSection('planning'), 300); }
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'open-planning') { goSection('planning'); setTimeout(() => processTogether().catch(() => {}), 500); }
+  });
   setTimeout(handleInviteHash, 600);
   setTimeout(() => processTogether().catch(() => {}), 2500);
 

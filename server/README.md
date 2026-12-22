@@ -12,7 +12,8 @@
 4. **Edit code** — удалить всё, вставить содержимое `together-worker.js` → **Deploy**.
 5. В Worker: **Bindings → Add binding → KV namespace** —
    Variable name `TOGETHER`, namespace `finance-together` → сохранить/Deploy.
-6. Открыть `https://finance-together.<поддомен>.workers.dev` — должно быть `ok v2`.
+6. Открыть `https://finance-together.<поддомен>.workers.dev` — должно быть `ok v3`.
+7. Напоминания (push): Worker → **Settings** → **Trigger Events** → **Add** → **Cron Triggers** → выражение `0 * * * *` (раз в час) → **Add**. Без этого шага уведомления «теперь можно принять» не придут.
 
 Адрес Worker прописывается в `js/together.js` (`DEFAULT_API`).
 

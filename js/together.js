@@ -338,3 +338,35 @@ export async function takeHandoff() {
 export async function clearHandoff() {
   try { await fetch(apiUrl() + '/h', { method: 'DELETE', cache: 'no-store' }); } catch { /* истечёт сама */ }
 }
+
+// ---- Напоминание push-уведомлением (в день, когда можно принять) -------------
+// Телефон подписывается на push и сообщает серверу только адрес подписки и
+// дату. В тот день сервер присылает пустой push; текст уведомления телефон
+// заранее положил к себе (кэш «fintracker-notify»), на своём языке.
+export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+export const reminder = () => store.getState().settings.tgReminder || null;
+
+export async function setReminder({ due, title, body }) {
+  // Разрешение — первым делом, пока действует нажатие пользователя.
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { const e = new Error('denied'); e.code = 'denied'; throw e; }
+  const reg = await navigator.serviceWorker.ready;
+  const kr = await fetch(apiUrl() + '/vapid', { cache: 'no-store' });
+  if (!kr.ok) throw new Error('server');
+  const { key } = await kr.json();
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(key) });
+  const id = (reminder() && reminder().id) || b64u(rand(16));
+  const res = await fetch(apiUrl() + '/n/' + id, { method: 'PUT', body: JSON.stringify({ e: sub.endpoint, due }), cache: 'no-store', headers: { 'Content-Type': 'text/plain' } });
+  if (!res.ok) throw new Error('server');
+  const c = await caches.open('fintracker-notify');
+  await c.put('./__notify.json', new Response(JSON.stringify({ title, body }), { headers: { 'Content-Type': 'application/json' } }));
+  await store.setSetting('tgReminder', { id, due });
+}
+
+export async function cancelReminder() {
+  const r = reminder();
+  if (!r) return;
+  try { await fetch(apiUrl() + '/n/' + r.id, { method: 'DELETE', cache: 'no-store' }); } catch { /* истечёт сама */ }
+  await store.setSetting('tgReminder', null);
+}

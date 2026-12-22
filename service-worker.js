@@ -1,7 +1,12 @@
 // service-worker.js — офлайн-кэш «оболочки приложения».
 // При обновлении кода увеличивайте CACHE_VERSION, чтобы обновить кэш.
 
-const CACHE_VERSION = 'fintracker-v176';
+const CACHE_VERSION = 'fintracker-v177';
+// Текст напоминания «Копить вместе» (приложение кладёт его сюда на своём
+// языке; сервер присылает пустой push и текста не знает).
+const NOTIFY_CACHE = 'fintracker-notify';
+const NOTIFY_URL = './__notify.json';
+
 const APP_SHELL = [
   './',
   './index.html',
@@ -57,7 +62,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION && k !== NOTIFY_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -98,4 +103,27 @@ self.addEventListener('fetch', (event) => {
       }).catch(() => cached);
     })
   );
+});
+
+// Push-напоминание (например: «Приглашение копить вместе уже можно принять»).
+self.addEventListener('push', (event) => {
+  event.waitUntil((async () => {
+    let msg = { title: 'Финансы', body: '' };
+    try {
+      const r = await (await caches.open(NOTIFY_CACHE)).match(NOTIFY_URL);
+      if (r) msg = { ...msg, ...(await r.json()) };
+    } catch { /* текст по умолчанию */ }
+    await self.registration.showNotification(msg.title, {
+      body: msg.body, icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: 'together', data: { url: './#planning' },
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of all) { if ('focus' in c) { c.postMessage({ type: 'open-planning' }); return c.focus(); } }
+    return self.clients.openWindow((event.notification.data && event.notification.data.url) || './');
+  })());
 });

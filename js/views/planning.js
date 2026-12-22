@@ -4,7 +4,7 @@
 import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { el, clear, confirmDialog, choiceDialog, toast, sheet, field, toggle } from '../dom.js';
-import { money, formatDate, CURRENCIES } from '../format.js';
+import { money, formatDate, CURRENCIES, dateISO } from '../format.js';
 import { forecastWaitCard, daysWord } from './forecast.js';
 import * as together from '../together.js';
 
@@ -53,7 +53,7 @@ export function renderPlanning(root) {
   const tgOn = rd.ready && !tgActive && tgServer;
   // До месяца пользования кнопка видна, но заперта (замок, приглушена):
   // нажатие открывает полное объяснение и через сколько дней откроется.
-  const tgLocked = !rd.ready && !tgActive && !tgPending && tgServer;
+  const tgLocked = !rd.ready && !tgActive && tgServer;   // с замком — и при ждущем приглашении
 
   // Кнопка «Копить вместе» — рядом с «Рассчитать», сразу на виду.
   const formKids = [nameInput, el('div', { style: { height: '10px' } }), amountInput, el('div', { style: { height: '12px' } })];
@@ -375,6 +375,47 @@ export function openInvite() {
   });
 }
 
+// День, когда наберётся полный месяц (10:00 по местному времени), — для
+// напоминания «теперь можно принять».
+function readyDue(rd) {
+  if (!rd.first) return null;
+  const d = new Date(rd.first + 'T10:00:00');
+  d.setDate(d.getDate() + store.FORECAST_DAYS);
+  return d;
+}
+const dayMonth = (d) => formatDate(dateISO(d), { day: 'numeric', month: 'long' });
+
+// Включить push-напоминание о ждущем приглашении. Вызывать прямо из нажатия.
+async function remindFlow(pend) {
+  const rd = store.forecastReadiness();
+  const due = readyDue(rd);
+  if (!due) return;
+  if (!together.pushSupported()) {
+    await choiceDialog(t('tg_remind_unsup'), [{ label: t('ob_done_btn'), value: true, primary: true }]);
+    return;
+  }
+  const name = partnerLabel(pend.from && pend.from.name);
+  const goal = (pend.goal && pend.goal.name) || '—';
+  try {
+    await together.setReminder({ due: due.getTime(), title: t('app_name'), body: t('tg_push_body', { name, goal }) });
+    toast(t('tg_remind_ok', { date: dayMonth(due) }));
+  } catch (e) {
+    if (e && e.code === 'denied') await choiceDialog(t('tg_remind_no'), [{ label: t('ob_done_btn'), value: true, primary: true }]);
+    else toast(t('tg_remind_err'));
+  }
+}
+
+// «Принять можно будет через N дней» + «🔔 Напомнить <дата>».
+async function waitDialog(text, pend) {
+  const rd = store.forecastReadiness();
+  const due = readyDue(rd);
+  const opts = [];
+  if (due && !together.reminder()) opts.push({ label: t('tg_remind_btn', { date: dayMonth(due) }), value: 'remind', primary: true });
+  opts.push({ label: t('ob_done_btn'), value: true, primary: !opts.length });
+  const v = await choiceDialog(text, opts);
+  if (v === 'remind') await remindFlow(pend);
+}
+
 // Окно входящего приглашения: «Миа приглашает копить вместе — Принять / Отклонить».
 async function showIncoming(pend) {
   const inv = { api: pend.api, room: pend.room, key: pend.key, seed: pend.seed };
@@ -405,7 +446,7 @@ async function showIncoming(pend) {
       m.close();
       const p = together.pendingInvite() || pend;
       if (!store.forecastReadiness().ready) {
-        await choiceDialog(t('tg_pending_from', { name, goal: g.name || '—', n: rd.left || 30, d: daysWord(rd.left || 30) }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
+        await waitDialog(t('tg_pending_from', { name, goal: g.name || '—', n: rd.left || 30, d: daysWord(rd.left || 30) }), together.pendingInvite() || pend);
       } else {
         await acceptPending(p);
       }
@@ -421,6 +462,7 @@ async function showIncoming(pend) {
 }
 
 async function declinePending(pend) {
+  together.cancelReminder().catch(() => {});
   try { await together.decline({ api: pend.api, room: pend.room, key: pend.key }); } catch { /* офлайн — приглашение истечёт само */ }
   await together.dropPendingInvite();
   toast(t('tg_declined'));
@@ -440,6 +482,7 @@ async function acceptPending(pend) {
     if (e && e.message === 'expired') { toast(t('tg_expired')); await together.dropPendingInvite(); } else toast(t('tg_net_err'));
     return;
   }
+  together.cancelReminder().catch(() => {});
   toast(t('tg_joined'));
 }
 
@@ -569,12 +612,18 @@ function pendingInviteCard(rd) {
     el('.tg-badge', {}, [el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_title') })]),
     g ? el('.goal-head', {}, [el('.goal-name', { text: g.name }), el('.goal-amount', { text: money(g.amount || 0, g.currency || store.baseCurrency()) })]) : null,
     el('.goal-note', { text }),
+    // Напоминание в тот день: кнопка или «🔔 Напомним 5 января».
+    !ready && readyDue(rd)
+      ? (together.reminder()
+        ? el('.tg-remind-set', { text: t('tg_remind_set', { date: dayMonth(new Date(together.reminder().due)) }) })
+        : el('button.tg-remind', { type: 'button', text: t('tg_remind_btn', { date: dayMonth(readyDue(rd)) }), onClick: () => remindFlow(inv) }))
+      : null,
     el('.goal-actions', {}, [
       // До полного месяца «Принять» видна, но с замком: нажатие объясняет,
       // через сколько дней можно принять (в тот день окно появится само).
       ready
         ? el('button.goal-together', { type: 'button', text: t('tg_accept'), onClick: () => acceptPending(inv) })
-        : el('button.goal-together.locked', { type: 'button', onClick: () => choiceDialog(text, [{ label: t('ob_done_btn'), value: true, primary: true }]) }, [
+        : el('button.goal-together.locked', { type: 'button', onClick: () => waitDialog(text, inv) }, [
           el('span', { text: t('tg_accept') }), el('span.tg-lock-inline', { html: LOCK_SVG }),
         ]),
       el('button.goal-del', { type: 'button', text: t('tg_decline'), onClick: () => declinePending(inv) }),
