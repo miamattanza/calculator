@@ -487,6 +487,13 @@ export async function processTogether() {
       await choiceDialog(t('tg_reply_no', { name: partnerLabel(tg.declinedBy), goal }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
       return;
     }
+    // Месяц набрался, а приглашение ждало — один раз показываем «Принять / Отклонить».
+    const waiting = together.pendingInvite();
+    if (waiting && !waiting.readyShown && store.forecastReadiness().ready) {
+      await store.setSetting('togetherInvite', { ...waiting, readyShown: true });
+      await showIncoming(together.pendingInvite());
+      return;
+    }
     // Приглашение, открытое в Safari на этом телефоне.
     let seed = null;
     try { seed = await together.takeHandoff(); } catch { /* офлайн */ }
@@ -563,7 +570,13 @@ function pendingInviteCard(rd) {
     g ? el('.goal-head', {}, [el('.goal-name', { text: g.name }), el('.goal-amount', { text: money(g.amount || 0, g.currency || store.baseCurrency()) })]) : null,
     el('.goal-note', { text }),
     el('.goal-actions', {}, [
-      ready ? el('button.goal-together', { type: 'button', text: t('tg_accept'), onClick: () => acceptPending(inv) }) : null,
+      // До полного месяца «Принять» видна, но с замком: нажатие объясняет,
+      // через сколько дней можно принять (в тот день окно появится само).
+      ready
+        ? el('button.goal-together', { type: 'button', text: t('tg_accept'), onClick: () => acceptPending(inv) })
+        : el('button.goal-together.locked', { type: 'button', onClick: () => choiceDialog(text, [{ label: t('ob_done_btn'), value: true, primary: true }]) }, [
+          el('span', { text: t('tg_accept') }), el('span.tg-lock-inline', { html: LOCK_SVG }),
+        ]),
       el('button.goal-del', { type: 'button', text: t('tg_decline'), onClick: () => declinePending(inv) }),
     ]),
   ]);
