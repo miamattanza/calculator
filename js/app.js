@@ -9,7 +9,7 @@ import { renderHome, promptDuePending } from './views/transactions.js';
 import { renderRecurring } from './views/recurring.js';
 import { renderAnalytics } from './views/analytics.js';
 import { renderForecast, daysWord } from './views/forecast.js';
-import { renderPlanning, acceptInvite, showCodeForApp } from './views/planning.js';
+import { renderPlanning, acceptInvite, showCodeForApp, processInbox } from './views/planning.js';
 import * as together from './together.js';
 import { renderBudgets } from './views/budgets.js';
 import { renderSettings, applyTheme, applyIconsPlain, applyBackground, exportJSON } from './views/settings.js';
@@ -311,6 +311,7 @@ async function main() {
   const checkDay = () => {
     if (dateISO() !== dayNow) { dayNow = dateISO(); renderSection(); }   // «Сегодня/Завтра» в истории
     together.sync().catch(() => {});   // «Копить вместе»: свои числа и срок партнёра
+    processInbox().catch(() => {});    // приглашения и ответы — прямо в приложении
     // Регулярные платежи: за день до даты — запланированная операция.
     store.syncSeries().catch(() => {}).then(() => {
       if (document.visibilityState === 'visible') promptDuePending();
@@ -349,6 +350,7 @@ async function main() {
   };
   window.addEventListener('hashchange', handleInviteHash);
   setTimeout(handleInviteHash, 600);
+  setTimeout(() => processInbox({ force: true }).catch(() => {}), 2500);
 
   // Первый запуск — предложить выбрать язык, затем показать вводный тур.
   if (!store.getState().settings.langChosen) {

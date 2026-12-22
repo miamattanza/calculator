@@ -237,7 +237,9 @@ export async function leave() {
   await store.setSetting('together', null);
 }
 
-export async function savePendingInvite(inv) { await store.setSetting('togetherInvite', { api: inv.api, room: inv.room, key: inv.key, at: Date.now() }); }
+export async function savePendingInvite(inv, extra = {}) {
+  await store.setSetting('togetherInvite', { api: inv.api, room: inv.room, key: inv.key, at: Date.now(), from: extra.from || null, goal: extra.goal || null });
+}
 export async function dropPendingInvite() { await store.setSetting('togetherInvite', null); }
 
 // ---- Общий срок ---------------------------------------------------------------
@@ -266,4 +268,105 @@ export async function estimate() {
   res.state = 'ok';
   res.together = alone(me.bal + p.bal, me.rate + p.rate);
   return res;
+}
+
+// ---- Приглашение прямо в приложении (по личному коду) ------------------------
+// У каждого телефона есть короткий личный код (8 символов, «K7MQ-4QXR»). Из
+// кода выводится (PBKDF2) адрес «почтового ящика» на том же сервере (комната
+// с ячейками a — входящее приглашение, b — ответ на моё приглашение) и ключ
+// шифрования. Сервер видит только адрес-хэш и шифр; подобрать код по адресу
+// дорого (150 000 итераций PBKDF2 на попытку). Отдельный сервер не нужен.
+const CODE_ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';   // без 0/O, 1/I/L
+const CODE_LEN = 8;
+const INBOX_MIN_MS = 30 * 1000;
+
+export function myCode() { return store.getState().settings.tgMyCode || null; }
+export async function ensureMyCode() {
+  let c = myCode();
+  if (!c) {
+    const r = rand(CODE_LEN);
+    c = Array.from(r, (b) => CODE_ABC[b % CODE_ABC.length]).join('');
+    await store.setSetting('tgMyCode', c);
+  }
+  return c;
+}
+export const formatCode = (c) => (c ? c.slice(0, 4) + '-' + c.slice(4) : '');
+// Код из ввода: регистр, пробелы и дефисы не важны; O→0 не бывает (нет в алфавите).
+export function normCode(text) {
+  const c = String(text || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  if (c.length !== CODE_LEN || [...c].some((ch) => !CODE_ABC.includes(ch))) return null;
+  return c;
+}
+export const myName = () => store.getState().settings.tgMyName || '';
+export const setMyName = (n) => store.setSetting('tgMyName', String(n || '').trim().slice(0, 40));
+export const knownPartner = () => store.getState().settings.tgPartner || null;
+
+const boxCache = new Map();
+async function inboxOf(code) {
+  if (boxCache.has(code)) return boxCache.get(code);
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('fintracker-inbox-v1'), iterations: 150000 }, base, 384));
+  const box = { room: b64u(bits.slice(0, 16)), key: b64u(bits.slice(16, 48)) };
+  boxCache.set(code, box);
+  return box;
+}
+const boxApi = (box) => ({ api: apiUrl(), room: box.room });
+
+// Отправить приглашение партнёру по его коду (совместная цель уже создана).
+export async function sendInvite(partnerCode, name) {
+  const tg = state();
+  if (!tg) throw new Error('no state');
+  const me = await ensureMyCode();
+  if (name != null) await setMyName(name);
+  const box = await inboxOf(partnerCode);
+  const msg = { t: 'invite', id: tg.room, from: { name: myName(), code: me }, inv: { a: tg.api, r: tg.room, k: tg.key }, goal: tg.goal, ts: Date.now() };
+  await api(boxApi(box), 'PUT', '/a', await seal(msg, box.key));
+  const kp = knownPartner();
+  await store.setSetting('tgPartner', { code: partnerCode, name: kp && kp.code === partnerCode ? kp.name : '' });
+  await save({ ...state(), invitedCode: partnerCode });
+}
+
+// Ответить пригласившему: принято / отклонено (в его ячейку b).
+export async function replyInvite(msg, ok) {
+  if (!msg || !msg.from || !msg.from.code) return;
+  const box = await inboxOf(msg.from.code);
+  const me = await ensureMyCode();
+  await api(boxApi(box), 'PUT', '/b', await seal({ t: 'reply', id: msg.id, ok: !!ok, name: myName(), code: me, ts: Date.now() }, box.key));
+}
+
+// Проверить свой ящик. Возвращает расшифрованные сообщения [{slot, msg}].
+let inboxAt = 0;
+export async function checkInbox({ force = false } = {}) {
+  const code = myCode();
+  if (!apiUrl() || !code) return [];
+  if (!force && Date.now() - inboxAt < INBOX_MIN_MS) return [];
+  inboxAt = Date.now();
+  const box = await inboxOf(code);
+  const r = await api(boxApi(box), 'GET');
+  const out = [];
+  for (const slot of ['a', 'b']) {
+    if (!r[slot] || !r[slot].d) continue;
+    try { out.push({ slot, msg: await open(r[slot].d, box.key) }); } catch { /* чужой шифр — пропускаем */ }
+  }
+  return out;
+}
+export async function clearInbox(slot) {
+  const code = myCode();
+  if (!code) return;
+  const box = await inboxOf(code);
+  try { await api(boxApi(box), 'DELETE', '/' + slot); } catch { /* истечёт сама */ }
+}
+
+// Запомнить имя партнёра (из приглашения или ответа).
+export async function rememberPartner(code, name, room) {
+  if (code) await store.setSetting('tgPartner', { code, name: name || '' });
+  const tg = state();
+  if (tg && room && tg.room === room && name) await save({ ...tg, partnerName: name });
+}
+export function inviteFromMsg(msg) {
+  const o = msg && msg.inv;
+  if (!o || !/^https:\/\//.test(o.a) || !/^[A-Za-z0-9_-]{22,64}$/.test(o.r) || !o.k) return null;
+  return { api: o.a, room: o.r, key: o.k };
 }
