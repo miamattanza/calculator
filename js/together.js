@@ -18,7 +18,7 @@ import { addDays, dateISO } from './format.js';
 
 // Адрес посредника (Cloudflare Worker). Можно переопределить настройкой
 // togetherApi (например, при переезде на свой сервер).
-export const DEFAULT_API = '';
+export const DEFAULT_API = 'https://finance-together.sumosvodov.workers.dev';
 
 const PUSH_MIN_MS = 10 * 60 * 1000;      // не чаще раза в 10 минут при изменениях
 const PUSH_STALE_MS = 12 * 3600 * 1000;  // и обязательно раз в 12 часов
