@@ -91,7 +91,7 @@ export function renderPlanning(root) {
     root.appendChild(togetherCard());
     together.sync();   // тихо: свежие данные партнёра перерисуют экран
   } else if (tgPending) {
-    root.appendChild(pendingInviteCard(rd));
+    root.appendChild(pendingInviteCard());
   }
 
   // Средний темп (в месяц). Как и прогноз — только после полного цикла
@@ -224,6 +224,7 @@ function compactWaitCard(rd) {
     ]),
     msg,
     !rd.hasIncome ? el('.fc-hint', { text: t('pl_hint_income') }) : null,
+    el('.plw-hint', { text: t('fc_backdate') }),
   ]);
 }
 
@@ -278,10 +279,14 @@ function togetherCard() {
     } else if (e.state === 'left') {
       body.appendChild(el('.goal-note.warn', { text: t('tg_left') }));
       actions.push(el('button.goal-together', { type: 'button', text: t('tg_resend'), onClick: () => openInvite() }));
-    } else if (e.state === 'partner_wait') {
-      body.appendChild(el('.goal-note', { text: t('tg_partner_wait', { n: e.partnerLeft, d: daysWord(e.partnerLeft) }) }));
-    } else if (e.state === 'me_wait') {
-      body.appendChild(el('.goal-note', { text: t('pl_goal_wait') }));
+    } else if (e.state === 'wait_both') {
+      body.appendChild(el('.goal-note', { text: t('tg_wait_both', { n: e.waitLeft, d: daysWord(e.waitLeft) }) }));
+      // «🔔 Напомнить <дата>» — когда общий срок будет готов.
+      const due = new Date(); due.setDate(due.getDate() + e.waitLeft); due.setHours(10, 0, 0, 0);
+      const r = together.reminder();
+      body.appendChild(r
+        ? el('.tg-remind-set', { text: t('tg_remind_set', { date: dayMonth(new Date(r.due)) }) })
+        : el('button.tg-remind', { type: 'button', text: t('tg_remind_btn', { date: dayMonth(due) }), onClick: () => remindFlow(due, t('tg_push_ready', { goal: g.name })) }));
     } else if (e.state === 'no_rate') {
       body.appendChild(el('.goal-note.warn', { text: t('tg_no_rate', { cur: g.currency }) }));
     } else {
@@ -375,45 +380,22 @@ export function openInvite() {
   });
 }
 
-// День, когда наберётся полный месяц (10:00 по местному времени), — для
-// напоминания «теперь можно принять».
-function readyDue(rd) {
-  if (!rd.first) return null;
-  const d = new Date(rd.first + 'T10:00:00');
-  d.setDate(d.getDate() + store.FORECAST_DAYS);
-  return d;
-}
 const dayMonth = (d) => formatDate(dateISO(d), { day: 'numeric', month: 'long' });
 
-// Включить push-напоминание о ждущем приглашении. Вызывать прямо из нажатия.
-async function remindFlow(pend) {
-  const rd = store.forecastReadiness();
-  const due = readyDue(rd);
-  if (!due) return;
+// Push-напоминание в день due (например, «общий срок готов»). Вызывать прямо
+// из нажатия — iPhone спрашивает разрешение только в ответ на него.
+async function remindFlow(due, body) {
   if (!together.pushSupported()) {
     await choiceDialog(t('tg_remind_unsup'), [{ label: t('ob_done_btn'), value: true, primary: true }]);
     return;
   }
-  const name = partnerLabel(pend.from && pend.from.name);
-  const goal = (pend.goal && pend.goal.name) || '—';
   try {
-    await together.setReminder({ due: due.getTime(), title: t('app_name'), body: t('tg_push_body', { name, goal }) });
+    await together.setReminder({ due: due.getTime(), title: t('app_name'), body });
     toast(t('tg_remind_ok', { date: dayMonth(due) }));
   } catch (e) {
     if (e && e.code === 'denied') await choiceDialog(t('tg_remind_no'), [{ label: t('ob_done_btn'), value: true, primary: true }]);
     else toast(t('tg_remind_err'));
   }
-}
-
-// «Принять можно будет через N дней» + «🔔 Напомнить <дата>».
-async function waitDialog(text, pend) {
-  const rd = store.forecastReadiness();
-  const due = readyDue(rd);
-  const opts = [];
-  if (due && !together.reminder()) opts.push({ label: t('tg_remind_btn', { date: dayMonth(due) }), value: 'remind', primary: true });
-  opts.push({ label: t('ob_done_btn'), value: true, primary: !opts.length });
-  const v = await choiceDialog(text, opts);
-  if (v === 'remind') await remindFlow(pend);
 }
 
 // Окно входящего приглашения: «Миа приглашает копить вместе — Принять / Отклонить».
@@ -435,7 +417,7 @@ async function showIncoming(pend) {
     el('.tg-in-title', { text: t('tg_in_title', { name }) }),
     g.name ? el('.tg-in-goal', {}, [el('span.tg-in-goal-name', { text: g.name }), el('span.tg-in-goal-sum', { text: money(g.amount || 0, g.currency || store.baseCurrency()) })]) : null,
     el('.tg-invite-text', { text: t('tg_in_privacy') }),
-    !rd.ready ? el('.tg-in-wait', { text: lockNote(rd) }) : null,
+    !rd.ready ? el('.tg-in-wait', { text: t('tg_in_later') }) : null,
     field(t('tg_in_name'), nameIn).row,
     accept, decline,
   ]);
@@ -444,12 +426,7 @@ async function showIncoming(pend) {
     accept.addEventListener('click', async () => {
       await together.setMyName(nameIn.value);
       m.close();
-      const p = together.pendingInvite() || pend;
-      if (!store.forecastReadiness().ready) {
-        await waitDialog(t('tg_pending_from', { name, goal: g.name || '—', n: rd.left || 30, d: daysWord(rd.left || 30) }), together.pendingInvite() || pend);
-      } else {
-        await acceptPending(p);
-      }
+      await acceptPending(together.pendingInvite() || pend);
       resolve();
     });
     decline.addEventListener('click', async () => {
@@ -530,13 +507,6 @@ export async function processTogether() {
       await choiceDialog(t('tg_reply_no', { name: partnerLabel(tg.declinedBy), goal }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
       return;
     }
-    // Месяц набрался, а приглашение ждало — один раз показываем «Принять / Отклонить».
-    const waiting = together.pendingInvite();
-    if (waiting && !waiting.readyShown && store.forecastReadiness().ready) {
-      await store.setSetting('togetherInvite', { ...waiting, readyShown: true });
-      await showIncoming(together.pendingInvite());
-      return;
-    }
     // Приглашение, открытое в Safari на этом телефоне.
     let seed = null;
     try { seed = await together.takeHandoff(); } catch { /* офлайн */ }
@@ -600,32 +570,16 @@ export function openJoinByCode(prefill = '') {
   });
 }
 
-function pendingInviteCard(rd) {
+function pendingInviteCard() {
   const inv = together.pendingInvite();
-  const ready = rd.ready;
   const name = partnerLabel(inv.from && inv.from.name);
   const g = inv.goal;
-  const text = g
-    ? (ready ? t('tg_pending_from_ready', { name, goal: g.name || '—' }) : t('tg_pending_from', { name, goal: g.name || '—', n: rd.left || 30, d: daysWord(rd.left || 30) }))
-    : (ready ? t('tg_pending_ready') : t('tg_pending', { n: rd.left || 30, d: daysWord(rd.left || 30) }));
   return el('.card.goal-card.tg-card', {}, [
     el('.tg-badge', {}, [el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_title') })]),
     g ? el('.goal-head', {}, [el('.goal-name', { text: g.name }), el('.goal-amount', { text: money(g.amount || 0, g.currency || store.baseCurrency()) })]) : null,
-    el('.goal-note', { text }),
-    // Напоминание в тот день: кнопка или «🔔 Напомним 5 января».
-    !ready && readyDue(rd)
-      ? (together.reminder()
-        ? el('.tg-remind-set', { text: t('tg_remind_set', { date: dayMonth(new Date(together.reminder().due)) }) })
-        : el('button.tg-remind', { type: 'button', text: t('tg_remind_btn', { date: dayMonth(readyDue(rd)) }), onClick: () => remindFlow(inv) }))
-      : null,
+    el('.goal-note', { text: g ? t('tg_pending_from_ready', { name, goal: g.name || '—' }) : t('tg_pending_ready') }),
     el('.goal-actions', {}, [
-      // До полного месяца «Принять» видна, но с замком: нажатие объясняет,
-      // через сколько дней можно принять (в тот день окно появится само).
-      ready
-        ? el('button.goal-together', { type: 'button', text: t('tg_accept'), onClick: () => acceptPending(inv) })
-        : el('button.goal-together.locked', { type: 'button', onClick: () => waitDialog(text, inv) }, [
-          el('span', { text: t('tg_accept') }), el('span.tg-lock-inline', { html: LOCK_SVG }),
-        ]),
+      el('button.goal-together', { type: 'button', text: t('tg_accept'), onClick: () => acceptPending(inv) }),
       el('button.goal-del', { type: 'button', text: t('tg_decline'), onClick: () => declinePending(inv) }),
     ]),
   ]);

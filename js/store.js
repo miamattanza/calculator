@@ -189,13 +189,19 @@ export async function init() {
 export function getState() { return state; }
 
 // ---- Готовность прогноза ---------------------------------------------------
-// Прогноз честен только при наличии тренда: нужны ≥30 дней с ПЕРВОЙ записи
-// (дата сохраняется один раз и не меняется при удалении записей), хотя бы один
-// доход и расходы. Возвращает состояние для экрана «Прогноз».
+// Прогноз честен только при наличии тренда: нужны ≥30 дней с ПЕРВОЙ записи,
+// хотя бы один доход и расходы. Начало отсчёта — более ранняя из двух дат:
+// день, когда начали вести учёт (сохраняется один раз), и самая ранняя дата
+// операции — история, восстановленная задним числом, тоже засчитывается.
 export const FORECAST_DAYS = 30;
 export function forecastReadiness() {
-  const first = state.settings.firstRecordAt || null;
   const own = state.transactions.filter((x) => !x.sample);
+  const today = dateISO();
+  let first = state.settings.firstRecordAt || null;
+  for (const x of own) {
+    if (x.pending || !x.date || x.date > today) continue;   // запланированные не в счёт
+    if (!first || x.date < first) first = x.date;
+  }
   const hasIncome = own.some((x) => x.type === 'income');
   const hasExpense = own.some((x) => x.type === 'expense');
   let passed = 0;

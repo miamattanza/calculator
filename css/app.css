@@ -1837,3 +1837,4 @@ body.reordering .entry-keypad.rec-drop .key-rec .key0-inner { transform: rotateY
   background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); font: inherit; font-size: 15px; font-weight: 600; }
 .tg-remind:active { opacity: .75; }
 .tg-remind-set { margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.plw-hint { margin-top: 10px; font-size: 13px; line-height: 1.4; color: var(--text-3); }

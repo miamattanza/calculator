@@ -145,6 +145,7 @@ export function forecastWaitCard(rd, p = 'fc') {
     card.appendChild(el('.fc-day-of', { text: t('fc_day_of', { n: rd.passed }) }));
     card.appendChild(el('.fc-msg', { text: t(p + '_msg') }));
     if (!rd.hasIncome) card.appendChild(el('.fc-hint', { text: t(p + '_hint_income') }));
+    card.appendChild(el('.fc-hint', { text: t('fc_backdate') }));
   } else if (!rd.first) {
     card.appendChild(el('.fc-msg', { text: t(p + '_msg') }));
     card.appendChild(el('.fc-hint', { text: t('fc_no_records') }));

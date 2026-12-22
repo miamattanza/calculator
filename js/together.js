@@ -282,8 +282,12 @@ export async function estimate() {
   const res = { goal: tg.goal, mine: alone(me.bal, me.rate), offline: !!tg.offline, partnerTs: tg.partner ? tg.partner.ts : null, ownNames: ownDeduction(tg).names };
   if (!tg.partner) { res.state = tg.seen ? 'left' : 'waiting'; return res; }
   const p = tg.partner.p;
-  if (!p.ready) { res.state = 'partner_wait'; res.partnerLeft = p.left || 0; return res; }
-  if (!me.ready) { res.state = 'me_wait'; return res; }
+  // Общий срок — только когда полный месяц есть у обоих: ждём того, кому дольше.
+  if (!p.ready || !me.ready) {
+    res.state = 'wait_both';
+    res.waitLeft = Math.max(p.ready ? 0 : (p.left || 0), me.ready ? 0 : (me.left || 0)) || 1;
+    return res;
+  }
   // Партнёр не смог перевести свои числа в валюту цели (нет курса).
   if (p.bal == null || p.rate == null || me.bal == null || me.rate == null) { res.state = 'no_rate'; return res; }
   res.state = 'ok';
@@ -344,7 +348,8 @@ export async function clearHandoff() {
 // дату. В тот день сервер присылает пустой push; текст уведомления телефон
 // заранее положил к себе (кэш «fintracker-notify»), на своём языке.
 export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-export const reminder = () => store.getState().settings.tgReminder || null;
+// Активное напоминание (прошедшее — уже отправлено сервером, не в счёт).
+export const reminder = () => { const r = store.getState().settings.tgReminder; return r && r.due > Date.now() ? r : null; };
 
 export async function setReminder({ due, title, body }) {
   // Разрешение — первым делом, пока действует нажатие пользователя.
@@ -356,7 +361,8 @@ export async function setReminder({ due, title, body }) {
   const { key } = await kr.json();
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(key) });
-  const id = (reminder() && reminder().id) || b64u(rand(16));
+  const old = store.getState().settings.tgReminder;
+  const id = (old && old.id) || b64u(rand(16));
   const res = await fetch(apiUrl() + '/n/' + id, { method: 'PUT', body: JSON.stringify({ e: sub.endpoint, due }), cache: 'no-store', headers: { 'Content-Type': 'text/plain' } });
   if (!res.ok) throw new Error('server');
   const c = await caches.open('fintracker-notify');
@@ -365,7 +371,7 @@ export async function setReminder({ due, title, body }) {
 }
 
 export async function cancelReminder() {
-  const r = reminder();
+  const r = store.getState().settings.tgReminder;
   if (!r) return;
   try { await fetch(apiUrl() + '/n/' + r.id, { method: 'DELETE', cache: 'no-store' }); } catch { /* истечёт сама */ }
   await store.setSetting('tgReminder', null);
