@@ -1838,3 +1838,19 @@ body.reordering .entry-keypad.rec-drop .key-rec .key0-inner { transform: rotateY
 .tg-remind:active { opacity: .75; }
 .tg-remind-set { margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--text-2); }
 .plw-hint { margin-top: 10px; font-size: 13px; line-height: 1.4; color: var(--text-3); }
+/* «В среднем в месяц» — нажимается: «Как посчитано». */
+button.avg-card { display: block; width: 100%; border: none; font: inherit; color: inherit; text-align: center; cursor: pointer; }
+button.avg-card:active { opacity: .85; }
+.avg-how { margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--accent); }
+.rb { gap: 8px; }
+.rb-period { font-size: 14px; color: var(--text-2); margin-bottom: 4px; }
+.rb-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 16px; }
+.rb-l { color: var(--text-2); min-width: 0; }
+.rb-v { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rb-sub { padding-top: 6px; border-top: 0.5px solid var(--separator, color-mix(in srgb, var(--text-3) 30%, transparent)); }
+.rb-total { padding: 10px 12px; margin-top: 4px; border-radius: 12px; background: var(--fill); font-size: 17px; }
+.rb-total .rb-l { color: var(--text); font-weight: 700; }
+.rb-total.neg .rb-v { color: var(--red); }
+.rb-h { margin-top: 10px; font-size: 14px; font-weight: 700; color: var(--text); }
+.rb-top { font-size: 14px; }
+.rb-top .rb-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

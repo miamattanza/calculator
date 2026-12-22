@@ -8,13 +8,6 @@ import { money, formatDate, CURRENCIES, dateISO } from '../format.js';
 import { forecastWaitCard, daysWord } from './forecast.js';
 import * as together from '../together.js';
 
-function durationText(days) {
-  if (days == null) return '';
-  if (days < 31) return `≈ ${days} ${t('days_short')}`;
-  const months = Math.floor(days / 30.44);
-  const weeks = Math.round((days - months * 30.44) / 7);
-  return `≈ ${months} ${t('months_short')}` + (weeks ? ` ${weeks}×7${t('days_short')}` : '');
-}
 
 export function renderPlanning(root) {
   clear(root);
@@ -102,9 +95,11 @@ export function renderPlanning(root) {
     root.appendChild(compactWaitCard(rd));
   } else {
     const est0 = store.planningEstimate(0);
-    root.appendChild(el('.card.avg-card', {}, [
+    // Нажатие — «Как посчитано»: период, доходы, расходы, регулярные, крупные траты.
+    root.appendChild(el('button.card.avg-card', { type: 'button', onClick: () => openRateBreakdown() }, [
       el('.card-title', { text: t('monthly_rate') }),
       el('.avg-value', { class: est0.monthlyRate < 0 ? 'expense' : '', text: (est0.monthlyRate >= 0 ? '+' : '−') + money(Math.round(Math.abs(est0.monthlyRate)), base) }),
+      el('.avg-how', { text: t('rb_tap') + ' ›' }),
     ]));
   }
 
@@ -133,7 +128,7 @@ export function renderPlanning(root) {
       resultNode = el('.goal-result', {}, [
         el('.goal-eta', {}, [
           el('span.goal-eta-label', { text: t('goal_eta') + ' ' }),
-          el('span.goal-eta-date', { text: `${formatDate(est.date, { day: 'numeric', month: 'long', year: 'numeric' })} (${durationText(est.days)})` }),
+          el('span.goal-eta-date', { text: formatDate(est.date, { day: 'numeric', month: 'long', year: 'numeric' }) }),
         ]),
         el('.goal-loan', { text: t('loan_info') }),
       ]);
@@ -186,6 +181,34 @@ export function renderPlanning(root) {
   }
   if (tgServer && !tgActive && !tgPending) root.appendChild(pasteInviteBtn());
   if (tgOn) root.appendChild(el('button.tg-what', { type: 'button', text: t('tg_what_q'), onClick: () => openTogetherInfo() }));
+}
+
+// «Как посчитано»: из чего складывается средний темп в месяц.
+function openRateBreakdown() {
+  const b = store.rateBreakdown();
+  const base = store.baseCurrency();
+  const sgn = (v) => (v >= 0 ? '+' : '−') + money(Math.round(Math.abs(v)), base);
+  const row = (label, value, cls = '') => el('.rb-row' + (cls ? '.' + cls : ''), {}, [el('span.rb-l', { text: label }), el('span.rb-v', { text: value })]);
+  const cats = store.getState().categories;
+  const topRows = b.top.map((x) => {
+    const c = cats.find((k) => k.id === x.categoryId);
+    const label = `${formatDate(x.date, { day: 'numeric', month: 'short' })} · ${(x.note || (c && store.categoryName(c)) || '—')}`;
+    const cur = x.currency && x.currency !== base ? ` (${money(x.amount, x.currency)})` : '';
+    return row(label, '−' + money(Math.round(store.baseAmount(x)), base) + cur, 'rb-top');
+  });
+  const body = el('.form.rb', {}, [
+    el('.rb-period', { text: b.from ? t('rb_period', { date: formatDate(b.from, { day: 'numeric', month: 'long', year: 'numeric' }), n: b.span, d: daysWord(b.span) }) : '' }),
+    row(t('rb_inc'), '+' + money(Math.round(b.inc), base)),
+    row(t('rb_out'), '−' + money(Math.round(b.out), base)),
+    row(t('rb_hist'), sgn(b.hist), 'rb-sub'),
+    Math.round(b.series) ? row(t('rb_series'), sgn(b.series), 'rb-sub') : null,
+    Math.round(b.planned) ? row(t('rb_planned'), sgn(b.planned), 'rb-sub') : null,
+    row(t('rb_total'), sgn(b.total), 'rb-total' + (b.total < 0 ? '.neg' : '')),
+    b.top.length ? el('.rb-h', { text: t('rb_top') }) : null,
+    ...topRows,
+    el('.setting-hint', { text: t('rb_hint') }),
+  ]);
+  sheet(t('rb_title'), body);
 }
 
 // ---- Копить вместе ---------------------------------------------------------
@@ -253,7 +276,7 @@ function etaText(r, alone = false) {
   if (!r) return '';
   if (r.kind === 'now') return t(alone ? 'tg_alone_now' : 'tg_now');
   if (r.kind === 'never') return t(alone ? 'tg_alone_never' : 'tg_unreachable');
-  if (r.kind === 'date') return `${longDate(r.date)} (${durationText(r.days)})`;
+  if (r.kind === 'date') return longDate(r.date);   // только дата — без «≈ N мес.»
   return '—';
 }
 

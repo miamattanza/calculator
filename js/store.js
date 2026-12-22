@@ -23,7 +23,7 @@ const state = {
 
 const listeners = new Set();
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-function emit() { for (const fn of listeners) fn(state); }
+function emit() { trendCache = null; for (const fn of listeners) fn(state); }
 
 // ---- Инициализация -------------------------------------------------------
 
@@ -189,19 +189,44 @@ export async function init() {
 export function getState() { return state; }
 
 // ---- Готовность прогноза ---------------------------------------------------
-// Прогноз честен только при наличии тренда: нужны ≥30 дней с ПЕРВОЙ записи,
-// хотя бы один доход и расходы. Начало отсчёта — более ранняя из двух дат:
-// день, когда начали вести учёт (сохраняется один раз), и самая ранняя дата
-// операции — история, восстановленная задним числом, тоже засчитывается.
+// Прогноз честен только при наличии тренда: нужны ≥30 дней истории, хотя бы
+// один доход и расходы. Начало отсчёта (trendStart):
+//  — день, когда начали вести учёт (сохраняется один раз);
+//  — или раньше: история, восстановленная задним числом, засчитывается, если
+//    она действительно покрывает период — расходы есть не меньше чем в 3/4
+//    недель от её начала до сегодня. Одна отдельная старая (или ошибочная)
+//    запись месяц не открывает и средний темп не растягивает.
 export const FORECAST_DAYS = 30;
+let trendCache = null;
+export function trendStart() {
+  const today = dateISO();
+  const fr = state.settings.firstRecordAt || null;
+  const key = today + '|' + fr + '|' + state.transactions.length;
+  if (trendCache && trendCache.key === key) return trendCache.start;
+  const own = state.transactions.filter((x) => !x.sample && !x.pending && x.date && x.date <= today);
+  const dates = [...new Set(own.map((x) => x.date))].sort();
+  const expDays = [...new Set(own.filter((x) => x.type === 'expense').map((x) => x.date))];
+  const covered = (s) => {
+    const span = daysBetween(s, today);
+    if (span < FORECAST_DAYS) return false;
+    const weeks = Math.floor((span + 1) / 7);
+    const hit = new Set();
+    for (const d of expDays) if (d >= s) hit.add(Math.floor(daysBetween(s, d) / 7));
+    let n = 0;
+    for (let w = 0; w < weeks; w++) if (hit.has(w)) n++;
+    return n >= Math.ceil(weeks * 0.75);
+  };
+  let start = fr || dates[0] || null;
+  for (const d of dates) {
+    if (fr && d >= fr) break;
+    if (covered(d)) { start = d; break; }
+  }
+  trendCache = { key, start };
+  return start;
+}
 export function forecastReadiness() {
   const own = state.transactions.filter((x) => !x.sample);
-  const today = dateISO();
-  let first = state.settings.firstRecordAt || null;
-  for (const x of own) {
-    if (x.pending || !x.date || x.date > today) continue;   // запланированные не в счёт
-    if (!first || x.date < first) first = x.date;
-  }
+  const first = trendStart();
   const hasIncome = own.some((x) => x.type === 'income');
   const hasExpense = own.some((x) => x.type === 'expense');
   let passed = 0;
@@ -1083,12 +1108,19 @@ function nextOnOrAfter(p, fromISO) {
 // ---- Прогноз -------------------------------------------------------------
 
 // Число дней ведения учёта: от самой ранней операции до сегодня включительно.
+// Период для среднего темпа — от начала истории (trendStart) до сегодня.
 export function dataSpanDays() {
   const list = counted();
   if (!list.length) return 0;
-  let min = null;
-  for (const t of list) if (min === null || t.date < min) min = t.date;
+  const start = trendStart();
+  let min = start;
+  if (!min) for (const t of list) if (min === null || t.date < min) min = t.date;
   return Math.max(1, daysBetween(min, dateISO()) + 1);
+}
+// Операции, входящие в средний темп (без тех, что раньше начала истории).
+function trendList() {
+  const start = trendStart();
+  return counted().filter((t) => !t.sample && (!start || t.date >= start));
 }
 
 // Средний дневной чистый поток (доходы−расходы) за ВЕСЬ период ведения учёта:
@@ -1097,7 +1129,7 @@ export function dataSpanDays() {
 // планировании они добавляются явно по расписанию (иначе, например, аренда
 // учлась бы дважды — в среднем по истории и по датам впереди).
 export function averageDailyNet({ excludeSeries = false } = {}) {
-  let list = counted();
+  let list = trendList();
   if (!list.length) return 0;
   if (excludeSeries) {
     const ids = new Set(seriesList().filter((x) => !x.paused).map((x) => x.id));
@@ -1143,6 +1175,23 @@ export function scheduledFlows(toISO, { seriesOnly = false } = {}) {
 }
 
 // Средний дневной вклад регулярных платежей.
+// Из чего складывается «В среднем в месяц» (для окна «Как посчитано»).
+export function rateBreakdown() {
+  const all = trendList();
+  const ids = new Set(seriesList().filter((x) => !x.paused).map((x) => x.id));
+  const list = all.filter((t) => !(t.seriesId && ids.has(t.seriesId)));
+  const span = dataSpanDays();
+  let from = trendStart(), inc = 0, out = 0;
+  if (!from) for (const t of all) if (!from || t.date < from) from = t.date;
+  for (const t of list) { if (t.type === 'income') inc += baseAmount(t); else out += baseAmount(t); }
+  const top = list.filter((t) => t.type === 'expense').sort((a, b) => baseAmount(b) - baseAmount(a)).slice(0, 3);
+  const M = 30.44;
+  const hist = span ? (inc - out) / span * M : 0;
+  const series = seriesDailyNet() * M;
+  const planned = plannedDailyNet() * M;
+  return { from, span, inc, out, hist, series, planned, total: hist + series + planned, top, samples: all.filter((t) => t.sample).length };
+}
+
 export function seriesDailyNet() {
   return (seriesMonthly('income') - seriesMonthly('expense')) / (365 / 12);
 }
