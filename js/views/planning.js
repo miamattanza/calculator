@@ -56,15 +56,20 @@ export function renderPlanning(root) {
   const tgActive = !!together.state();
   // Кнопки «Копить вместе» / «по коду» — только когда подключён сервер.
   const tgOn = rd.ready && !tgActive && !!together.apiUrl();
+  // До месяца пользования функция видна, но «заперта»: полупрозрачная кнопка
+  // и карточка-анонс — по нажатию полное объяснение и через сколько дней.
+  const tgLocked = !rd.ready && !tgActive && !!together.apiUrl();
+  const goals = [...store.getState().goals].sort((a, b) => b.createdAt - a.createdAt);
   if (tgActive) {
     root.appendChild(togetherCard());
     together.sync();   // тихо: свежие данные партнёра перерисуют экран
   } else if (together.pendingInvite()) {
     root.appendChild(pendingInviteCard(rd));
+  } else if (tgLocked || (tgOn && !goals.length)) {
+    root.appendChild(teaserCard(rd));
   }
 
   // Список целей.
-  const goals = [...store.getState().goals].sort((a, b) => b.createdAt - a.createdAt);
   if (!goals.length) {
     root.appendChild(el('.empty-inline', { text: t('no_goals') }));
     if (tgOn) root.appendChild(joinByCodeBtn());
@@ -104,6 +109,9 @@ export function renderPlanning(root) {
         // Копить вместе — после месяца пользования, если совместной цели ещё нет.
         tgOn ? el('button.goal-together', { type: 'button', onClick: () => startTogether(g) }, [
           el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_btn') }),
+        ]) : tgLocked ? el('button.goal-together.locked', { type: 'button', onClick: () => openTogetherInfo() }, [
+          el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_btn') }),
+          el('span.tg-lock', { html: LOCK_SVG }),
         ]) : null,
         el('button.goal-del', {
           type: 'button', text: t('delete'),
@@ -112,11 +120,54 @@ export function renderPlanning(root) {
       ]),
     ]));
   }
-  if (tgOn) root.appendChild(joinByCodeBtn());
+  if (tgOn) {
+    root.appendChild(joinByCodeBtn());
+    root.appendChild(el('button.tg-what', { type: 'button', text: t('tg_what_q'), onClick: () => openTogetherInfo() }));
+  }
 }
 
 // ---- Копить вместе ---------------------------------------------------------
 const PEOPLE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.6-3.3 3-5.2 6-5.2s5.4 1.9 6 5.2"/><circle cx="17" cy="9" r="2.6"/><path d="M16.2 14.4c2.6.1 4.3 1.8 4.8 4.6"/></svg>';
+
+const LOCK_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+
+// «Через N дней» / «после месяца записей» — когда откроется «Копить вместе».
+function soonText(rd) {
+  return rd.first && rd.left > 0 ? t('tg_soon', { n: rd.left, d: daysWord(rd.left) }) : t('tg_soon_later');
+}
+
+// Карточка-анонс: до месяца — полупрозрачная «запертая» кнопка и срок;
+// после месяца без целей — подсказка, где появится кнопка.
+function teaserCard(rd) {
+  const locked = !rd.ready;
+  return el('button.card.tg-teaser' + (locked ? '.locked' : ''), { type: 'button', onClick: () => openTogetherInfo() }, [
+    el('.tg-teaser-head', {}, [
+      el('span.tg-teaser-btn', {}, [el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_btn') }), locked ? el('span.tg-lock', { html: LOCK_SVG }) : null]),
+      locked ? el('span.tg-soon', { text: soonText(rd) }) : null,
+    ]),
+    el('.tg-teaser-text', { text: t(locked ? 'tg_teaser' : 'tg_teaser_ready') }),
+    el('.tg-more', { text: t('tg_more') + ' ›' }),
+  ]);
+}
+
+// Полное объяснение: что это, что видно, как пользоваться, когда доступно.
+export function openTogetherInfo() {
+  const rd = store.forecastReadiness();
+  const sec = (title, text) => el('.tg-info-sec', {}, [el('.tg-info-t', { text: title }), el('.tg-info-p', { text })]);
+  const when = rd.ready ? t('tg_info_ready')
+    : rd.first && rd.left > 0 ? t('tg_info_when', { n: rd.left, d: daysWord(rd.left) })
+    : t('tg_info_when_nofirst');
+  let m;
+  const body = el('.form.tg-info', {}, [
+    el('.tg-invite-ic', { html: PEOPLE_SVG.replace(/width="18" height="18"/, 'width="34" height="34"') }),
+    sec(t('tg_info_what_t'), t('tg_info_what')),
+    sec(t('tg_info_see_t'), t('tg_info_see')),
+    sec(t('tg_info_how_t'), t('tg_info_how')),
+    el('.tg-info-sec.tg-info-when' + (rd.ready ? '.ready' : ''), {}, [el('.tg-info-t', { text: t('tg_info_when_t') }), el('.tg-info-p', { text: when })]),
+    el('button.btn-primary', { type: 'button', text: t('ob_done_btn'), onClick: () => m.close() }),
+  ]);
+  m = sheet(t('tg_invite_title'), body);
+}
 
 const longDate = (iso) => formatDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
 function etaText(r, alone = false) {

@@ -1753,3 +1753,25 @@ body.reordering .entry-keypad.rec-drop .key-rec .key0-inner { transform: rotateY
   background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tg-invite-text { font-size: 15px; line-height: 1.45; color: var(--text-2); text-align: center; }
 .tg-copy { margin: 0; }
+/* «Копить вместе» до месяца пользования: видна, но заперта. */
+.goal-together.locked { opacity: .45; }
+.tg-lock { display: inline-flex; margin-left: 1px; }
+.tg-lock svg { display: block; }
+.tg-teaser { display: block; width: 100%; text-align: left; font: inherit; color: inherit; border: none; cursor: pointer;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 22%, transparent); }
+.tg-teaser:active { opacity: .8; }
+.tg-teaser-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tg-teaser-btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px 8px 12px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-size: 15px; font-weight: 600; }
+.tg-teaser-btn svg { display: block; }
+.tg-teaser.locked .tg-teaser-btn { opacity: .5; }
+.tg-soon { font-size: 13px; color: var(--text-3); white-space: nowrap; }
+.tg-teaser-text { margin-top: 10px; font-size: 14px; line-height: 1.4; color: var(--text-2); }
+.tg-more { margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.tg-what { display: block; margin: 0 auto 20px; padding: 6px 10px; background: none; border: none; font: inherit; font-size: 14px; color: var(--text-3); text-decoration: underline; text-underline-offset: 3px; }
+.tg-info { gap: 14px; }
+.tg-info-sec { text-align: left; }
+.tg-info-t { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+.tg-info-p { font-size: 15px; line-height: 1.45; color: var(--text-2); white-space: pre-line; }
+.tg-info-when { padding: 12px 14px; border-radius: 14px; background: var(--fill); }
+.tg-info-when.ready .tg-info-t { color: var(--green, var(--accent)); }
