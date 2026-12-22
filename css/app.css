@@ -1858,3 +1858,16 @@ button.avg-card:active { opacity: .85; }
 .tg-move { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 8%, var(--fill)); }
 .tg-move-t { font-size: 14px; line-height: 1.4; color: var(--text-2); }
 .tg-move .tg-remind { margin-top: 8px; }
+/* История: звезда «без избранного» и «Сплит». */
+.fav-btn svg { width: 18px; height: 18px; }
+.fav-btn .fav-slash { stroke: transparent; transition: stroke .2s; }
+.fav-btn.on { background: color-mix(in srgb, var(--red) 14%, var(--fill)); }
+.fav-btn.on .fav-slash { stroke: var(--red); }
+.fav-btn.on svg path:first-of-type { opacity: .55; }
+.split-btn { height: 30px; padding: 0 12px 0 10px; border: 0; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px;
+  background: var(--fill); color: var(--text-2); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .2s, color .2s; }
+.split-btn .split-ic { font-size: 17px; font-weight: 700; line-height: 1; }
+.split-btn.on { background: var(--accent); color: #fff; }
+.split-btn:active { opacity: .65; }
+.trx-amount.split .trx-amount-orig { color: var(--accent); }
+.search-summary-full { font-size: .85em; font-weight: 500; color: var(--text-3); white-space: nowrap; }

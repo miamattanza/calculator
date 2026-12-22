@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { el, clear, sheet, field, rowCols, catIcon, toggle } from '../dom.js';
+import { el, clear, sheet, field, rowCols, catIcon, toast } from '../dom.js';
 import { money, signedMoney, CURRENCIES, dateISO, daysBetween } from '../format.js';
 import { daysWord } from './forecast.js';
 import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, noteAndPending, pendingClass, FOLD_CHEVRON } from './transactions.js';
@@ -124,9 +124,13 @@ export function openSearch(initial = {}) {
   f.noFav = !!store.getState().settings.histNoFav;
   const saveNoFav = () => { if (!!store.getState().settings.histNoFav !== f.noFav) store.setSetting('histNoFav', f.noFav); };
   const setNoFav = (v) => { f.noFav = !!v; syncFavInputs(); run(); saveNoFav(); };
-  const favToggle2 = toggle(f.noFav, setNoFav);
-  favToggle2.classList.add('sm');
-  const syncFavInputs = () => { favToggle2.querySelector('input').checked = !!f.noFav; };
+  const syncFavInputs = () => {
+    favBtn.classList.toggle('on', !!f.noFav);
+    favBtn.setAttribute('aria-pressed', f.noFav ? 'true' : 'false');
+  };
+  // «Сплит»: суммы операций с числом в комментарии («/2», «2», «3»…) делятся на
+  // это число — в строках, итогах дней и общем итоге. Настройка histSplit.
+  f.split = !!store.getState().settings.histSplit;
 
   // Панель фильтров — скрыта по умолчанию, раскрывается кнопкой «Фильтр».
   const filterPanel = el('.filter-panel', {}, [
@@ -175,17 +179,32 @@ export function openSearch(initial = {}) {
     clearTimeout(barsBtn._t);
     barsBtn._t = setTimeout(() => store.setSetting('histDayBars', on), 450);
   });
-  const favMini = el('label.fold-fav', {}, [
-    el('span.fold-fav-icon', { 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24"><defs><linearGradient id="favStarH" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarH)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>' }),
-    el('span.fold-fav-text', { text: t('fav_short') }),
+  // Избранное: кнопка-звезда без подписи. Нажата — звезда перечёркнута
+  // («без избранного»: избранные не входят в суммы), при нажатии — подсказка.
+  const favBtn = el('button.day-bars-btn.fav-btn', { type: 'button', 'aria-label': t('fav_exclude'), title: t('fav_exclude'), html:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="favStarH" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarH)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/><path class="fav-slash" d="M4 20 L20 4" stroke-width="2.6" stroke-linecap="round"/></svg>' });
+  favBtn.addEventListener('click', () => {
+    if (navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
+    setNoFav(!f.noFav);
+    toast(t(f.noFav ? 'fav_excl_on' : 'fav_excl_off'));
+  });
+  const splitBtn = el('button.split-btn', { type: 'button', 'aria-label': t('split_btn') }, [
+    el('span.split-ic', { 'aria-hidden': 'true', text: '÷' }), el('span', { text: t('split_btn') }),
   ]);
-  favMini.title = t('fav_exclude');
+  const syncSplit = () => { splitBtn.classList.toggle('on', f.split); splitBtn.setAttribute('aria-pressed', f.split ? 'true' : 'false'); };
+  splitBtn.addEventListener('click', () => {
+    if (navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
+    f.split = !f.split; syncSplit(); run();
+    toast(t(f.split ? 'split_on' : 'split_off'));
+    clearTimeout(splitBtn._t);
+    splitBtn._t = setTimeout(() => store.setSetting('histSplit', f.split), 400);
+  });
+  syncSplit();
+  syncFavInputs();
   const foldBar = el('.fold-bar', {}, [
-    el('.fold-fav-wrap', {}, [favMini, favToggle2]),
+    el('.fold-fav-wrap', {}, [favBtn, splitBtn]),
     el('.fold-actions', {}, [barsBtn, foldAllBtn]),
   ]);
-  // Тап по звезде/тексту тоже переключает (как подпись к переключателю).
-  favMini.addEventListener('click', (e) => { e.preventDefault(); setNoFav(!f.noFav); });
   const syncFoldAll = () => {
     const allFolded = dayList.length > 0 && dayList.every((d) => folded.has(d.iso));
     foldAllLbl.textContent = t(allFolded ? 'unfold_all' : 'fold_all');
@@ -257,7 +276,10 @@ export function openSearch(initial = {}) {
     const counted = f.noFav ? list.filter((x) => !x.fav) : list;
     // Запланированные (ещё не подтверждённые) операции видны в списке, но в
     // итог и среднее за день не входят — как и в балансе.
-    const net = counted.reduce((s, trx) => s + (trx.pending ? 0 : store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1)), 0);
+    const sumOf = (split) => counted.reduce((s, trx) => s + (trx.pending ? 0 : store.baseAmount(trx) / (split ? store.splitDivisor(trx) : 1) * (trx.type === 'income' ? 1 : -1)), 0);
+    const net = sumOf(f.split);
+    // Сплит включён и что-то поделено — рядом полная сумма (без деления).
+    const full = f.split ? sumOf(false) : net;
     // Итог без копеек; ниже — в среднем за день: сумма найденного / дни
     // использования приложения (с первой записи по сегодня; если задан период
     // в фильтре — по нему, но не раньше первой записи и не позже сегодня).
@@ -275,7 +297,10 @@ export function openSearch(initial = {}) {
       // Открыто из аналитики — какой период показан (пока даты в фильтре не меняли).
       initial.period && f.dateFrom === initial.dateFrom && f.dateTo === initial.dateTo
         ? el('.search-summary-period', { text: initial.period }) : null,
-      el('.search-summary-main', { text: t('found_sum', { n: counted.length, sum: signedMoney(Math.round(net), base) }) }),
+      el('.search-summary-main', {}, [
+        el('span', { text: t('found_sum', { n: counted.length, sum: signedMoney(Math.round(net), base) }) }),
+        Math.round(full) !== Math.round(net) ? el('span.search-summary-full', { text: ' ' + t('split_full', { sum: signedMoney(Math.round(full), base) }) }) : null,
+      ]),
       counted.length ? el('.search-summary-avg', {}, [
         el('span', { text: t('avg_per_day', { sum: avgTxt }) }),
         el('span.search-summary-days', { text: ' (' + t('avg_days', { n: days, d: daysWord(days) }) + ')' }),
@@ -297,7 +322,7 @@ export function openSearch(initial = {}) {
     // + карточка-группа. Соседние дни чуть отличаются оттенком. Тап по строке
     // дня (стрелка в её конце) сворачивает/разворачивает этот день.
     let last = null, group = null, alt = false;
-    const totals = dayTotals(list, { skipFav: f.noFav });
+    const totals = dayTotals(list, { skipFav: f.noFav, split: f.split });
     const maxDay = Math.max(1e-9, ...[...totals.values()].map((x) => Math.abs(x.net)));
     const gen = ++renderGen;
     let i = 0;
@@ -370,7 +395,7 @@ export function openSearch(initial = {}) {
         el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
         ...noteAndPending(trx),
       ]),
-      trxAmountNode(trx),
+      trxAmountNode(trx, { split: f.split }),
     ]);
     const wrap = wrapSwipeRow(row, trx);
     wrap.classList.toggle('fav-excluded', !!(f.noFav && trx.fav));

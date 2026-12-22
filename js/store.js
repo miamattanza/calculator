@@ -515,6 +515,16 @@ export async function deleteTransaction(id) {
 }
 
 // Сумма операции в базовой валюте.
+// «Сплит»: делитель из комментария — «/2», «/ 3» или отдельное число «2», «4»
+// (от 2 до 100). Нет числа — 1 (сумма целиком).
+export function splitDivisor(trx) {
+  const n = String((trx && trx.note) || '');
+  let m = n.match(/\/\s*(\d{1,3})(?!\d)/);
+  if (!m) m = n.match(/(?:^|\s)(\d{1,3})(?=\s|$)/);
+  const d = m ? parseInt(m[1], 10) : 1;
+  return d >= 2 && d <= 100 ? d : 1;
+}
+
 export function baseAmount(item) {
   return (Number(item.amount) || 0) * (Number(item.rate) || 1);
 }

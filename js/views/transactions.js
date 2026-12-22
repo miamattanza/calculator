@@ -2087,10 +2087,12 @@ function renderGroupedRows(container, items, base) {
 //  • сценарий 2 (convertAll=true): крупно — в текущей валюте (с конвертацией);
 //    снизу мелко — в основной (если текущая ≠ основной).
 // Прошлые данные не меняются: у каждой операции своя валюта и сумма.
-export function trxAmountNode(trx) {
+export function trxAmountNode(trx, opts = {}) {
   const base = store.baseCurrency();
   const sign = trx.type === 'income' ? 1 : -1;
-  const baseVal = store.baseAmount(trx);
+  // «Сплит»: сумма делится на число из комментария; ниже мелко — «1 000 ₽ ÷ 2».
+  const div = opts.split ? store.splitDivisor(trx) : 1;
+  const baseVal = store.baseAmount(trx) / div;
   let mainVal, mainCur, subText = null;
   if (store.getState().settings.convertAll) {
     mainCur = store.currentCurrency();
@@ -2098,10 +2100,11 @@ export function trxAmountNode(trx) {
     if (mainCur !== base) subText = money(baseVal, base);
   } else {
     mainCur = trx.currency;
-    mainVal = Number(trx.amount) || 0;
+    mainVal = (Number(trx.amount) || 0) / div;
     if (trx.currency !== base) subText = money(baseVal, base);
   }
-  return el('.trx-amount', {}, [
+  if (div > 1) subText = `${money(Number(trx.amount) || 0, trx.currency)} ÷ ${div}`;
+  return el('.trx-amount' + (div > 1 ? '.split' : ''), {}, [
     el('.trx-amount-main', { class: trx.type, text: signedMoney(mainVal * sign, mainCur) }),
     subText ? el('.trx-amount-orig', { text: subText }) : null,
   ]);
@@ -2343,7 +2346,8 @@ export function dayTotals(items, opts = {}) {
   for (const trx of items) {
     const d = m.get(trx.date) || { net: 0, allPending: true };
     if (opts.skipFav && trx.fav) { m.set(trx.date, d); continue; }
-    d.net += store.baseAmount(trx) * (trx.type === 'income' ? 1 : -1);
+    const div = opts.split ? store.splitDivisor(trx) : 1;
+    d.net += store.baseAmount(trx) / div * (trx.type === 'income' ? 1 : -1);
     if (!trx.pending) d.allPending = false;
     m.set(trx.date, d);
   }
