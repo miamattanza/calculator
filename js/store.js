@@ -182,6 +182,7 @@ export async function init() {
 
   setLang(state.settings.language);
   await repairSeriesIds();
+  await migratePlanned();
   await syncSeries({ silent: true });
   emit();
 }
@@ -752,6 +753,54 @@ async function writeSeries(list) {
 
 // Запланированные (ещё не подтверждённые) операции серии.
 export function seriesPending(id) { return id ? state.transactions.filter((x) => x.seriesId === id && x.pending) : []; }
+
+// До v2.83 были ещё «Плановые платежи» (экран «Прогноз») — то же, что
+// регулярные, но без операций в истории; один и тот же платёж мог учитываться
+// дважды. Переносим их: повторяющиеся — в регулярные платежи (такой же уже
+// есть — не дублируем), будущие разовые — в запланированные операции истории,
+// прошедшие разовые — просто убираем (они влияли только на прогноз).
+async function migratePlanned() {
+  const old = Array.isArray(state.planned) ? [...state.planned] : [];
+  if (!old.length) return;
+  const PER = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
+  const today = dateISO();
+  const list = [...seriesList()];
+  for (const p of old) {
+    const cat = state.categories.find((c) => c.id === p.categoryId && c.type === p.type)
+      || state.categories.find((c) => c.type === p.type && !c.archived);
+    const amount = Number(p.amount) || 0;
+    if (cat && amount > 0) {
+      const period = PER[p.recurrence];
+      if (period) {
+        const dup = list.some((x) => x.type === p.type && x.categoryId === cat.id && x.period === period && Math.abs(Number(x.amount) - amount) < 0.005);
+        if (!dup) {
+          const anchor = p.startDate || today;
+          let next = anchor, guard = 0;
+          while (next < today && guard++ < 2000) next = stepSeriesDate(next, period, anchor);
+          const sr = {
+            id: uid(), createdAt: Date.now(), type: p.type, categoryId: cat.id, amount,
+            currency: p.currency || state.settings.baseCurrency, rate: Number(p.rate) || 1, note: p.note || '',
+            period, anchor, nextDate: next, paused: p.active === false,
+          };
+          if (p.endDate) {
+            let n = 0, d = next; guard = 0;
+            while (d <= p.endDate && guard++ < 2000) { n++; d = stepSeriesDate(d, period, anchor); }
+            sr.left = n;
+          }
+          if (!(p.endDate && p.endDate < today)) list.push(sr);
+        }
+      } else if (p.recurrence === 'once' && p.startDate && p.startDate >= today && p.active !== false) {
+        const trx = makeTransaction({ type: p.type, amount, currency: p.currency || state.settings.baseCurrency, rate: Number(p.rate) || 1, categoryId: cat.id, note: p.note || '', date: p.startDate });
+        trx.pending = true;
+        await db.put('transactions', trx);
+        state.transactions.push(trx);
+      }
+    }
+    await db.remove('planned', p.id);
+  }
+  state.planned = [];
+  await writeSeries(list);
+}
 
 // До v2.63 платёж, добавленный в разделе «Регулярные платежи», сохранялся без
 // id, а его операции — без seriesId. Выдаём id и привязываем созданные им
