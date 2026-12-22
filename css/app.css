@@ -1854,3 +1854,7 @@ button.avg-card:active { opacity: .85; }
 .rb-h { margin-top: 10px; font-size: 14px; font-weight: 700; color: var(--text); }
 .rb-top { font-size: 14px; }
 .rb-top .rb-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Совместная цель в Safari на iPhone: «Перенести в приложение». */
+.tg-move { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 8%, var(--fill)); }
+.tg-move-t { font-size: 14px; line-height: 1.4; color: var(--text-2); }
+.tg-move .tg-remind { margin-top: 8px; }

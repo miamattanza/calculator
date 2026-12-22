@@ -1,7 +1,7 @@
 // service-worker.js — офлайн-кэш «оболочки приложения».
 // При обновлении кода увеличивайте CACHE_VERSION, чтобы обновить кэш.
 
-const CACHE_VERSION = 'fintracker-v181';
+const CACHE_VERSION = 'fintracker-v182';
 // Текст напоминания «Копить вместе» (приложение кладёт его сюда на своём
 // языке; сервер присылает пустой push и текста не знает).
 const NOTIFY_CACHE = 'fintracker-notify';

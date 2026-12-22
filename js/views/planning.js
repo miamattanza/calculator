@@ -329,7 +329,19 @@ function togetherCard() {
     if (e.offline) body.appendChild(el('.goal-loan', { text: t('tg_offline') }));
     else if (e.partnerTs && Date.now() - e.partnerTs > 3 * 86400000) body.appendChild(el('.goal-loan', { text: t('tg_updated', { date: formatDate(new Date(e.partnerTs).toISOString().slice(0, 10), { day: 'numeric', month: 'long' }) }) }));
     body.appendChild(el('.goal-loan', { text: t('tg_privacy') }));
-    if (e.state !== 'left') actions.push(el('button.goal-together', { type: 'button', text: t('tg_change_sum'), onClick: () => changeSum() }));
+    // Открыто в Safari на iPhone — данные приложения с экрана «Домой» отдельные:
+    // предлагаем перенести совместную цель туда.
+    if (together.inIPhoneSafari()) {
+      body.appendChild(el('.tg-move', {}, [
+        el('.tg-move-t', { text: t('tg_move_hint') }),
+        el('button.tg-remind', { type: 'button', text: t('tg_move_btn'), onClick: async () => {
+          try { await together.moveToApp(); } catch { toast(t('tg_net_err')); return; }
+          await choiceDialog(t('tg_move_done'), [{ label: t('ob_done_btn'), value: true, primary: true }]);
+        } }),
+      ]));
+    }
+    // «Изменить сумму» — только у автора совместной цели.
+    if (e.state !== 'left' && together.isAuthor(tg)) actions.push(el('button.goal-together', { type: 'button', text: t('tg_change_sum'), onClick: () => changeSum() }));
     actions.push(el('button.goal-del', {
       type: 'button', text: t('tg_leave'),
       onClick: async () => {
@@ -532,9 +544,26 @@ export async function processTogether() {
       return;
     }
     // Приглашение, открытое в Safari на этом телефоне.
-    let seed = null;
-    try { seed = await together.takeHandoff(); } catch { /* офлайн */ }
-    if (!seed) return;
+    // В Safari на iPhone передачу не забираем — она для приложения.
+    if (together.inIPhoneSafari()) return;
+    let h = null;
+    try { h = await together.takeHandoff(); } catch { /* офлайн */ }
+    if (!h) return;
+    if (h.move) {
+      // Совместная цель, перенесённая из Safari.
+      const cur0 = together.state();
+      if (cur0 && cur0.room === h.move.room) { await together.clearHandoff(); return; }
+      if (cur0) {
+        const ok = await choiceDialog(t('tg_replace_q'), [{ label: t('tg_join_btn'), value: true, primary: true }, { label: t('cancel'), value: false }]);
+        if (!ok) return;
+        await together.leave();
+      }
+      await together.clearHandoff();
+      await together.importMoved(h.move);
+      await choiceDialog('✅ ' + t('tg_moved_in', { goal: h.move.goal.name }), [{ label: t('ob_done_btn'), value: true, primary: true }]);
+      return;
+    }
+    const seed = h.seed;
     const inv = await together.fromSeed(seed);
     const cur = together.state();
     const pend = together.pendingInvite();
@@ -603,7 +632,13 @@ function pendingInviteCard() {
     g ? el('.goal-head', {}, [el('.goal-name', { text: g.name }), el('.goal-amount', { text: money(g.amount || 0, g.currency || store.baseCurrency()) })]) : null,
     el('.goal-note', { text: g ? t('tg_pending_from_ready', { name, goal: g.name || '—' }) : t('tg_pending_ready') }),
     el('.goal-actions', {}, [
-      el('button.goal-together', { type: 'button', text: t('tg_accept'), onClick: () => acceptPending(inv) }),
+      together.inIPhoneSafari() && inv.seed
+        ? el('button.goal-together', { type: 'button', text: t('tg_land_open'), onClick: async () => {
+          try { await together.putHandoff(inv.seed); } catch { toast(t('tg_net_err')); return; }
+          await together.dropPendingInvite();
+          await choiceDialog(t('tg_land_done'), [{ label: t('ob_done_btn'), value: true, primary: true }]);
+        } })
+        : el('button.goal-together', { type: 'button', text: t('tg_accept'), onClick: () => acceptPending(inv) }),
       el('button.goal-del', { type: 'button', text: t('tg_decline'), onClick: () => declinePending(inv) }),
     ]),
   ]);

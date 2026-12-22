@@ -178,7 +178,8 @@ async function pull(tg) {
     tg.partner = { p, ts: other.ts };
     tg.seen = true;
     if (p.name) tg.partnerName = p.name;
-    if (p.goal && (p.goal.ts || 0) > (tg.goal.ts || 0)) { tg.goal = p.goal; goalChanged = true; }
+    // Сумму и название меняет только автор цели (ячейка a) — второй их принимает.
+    if (tg.slot === 'b' && p.goal && (p.goal.ts || 0) > (tg.goal.ts || 0)) { tg.goal = p.goal; goalChanged = true; }
   } else {
     tg.partner = null;
   }
@@ -247,6 +248,7 @@ export async function join(inv) {
 
 export async function setGoalAmount(amount) {
   const tg = { ...state() };
+  if (tg.slot !== 'a') return;   // только автор цели
   tg.goal = { ...tg.goal, amount: Number(amount) || 0, ts: Date.now() };
   await save(tg);
   try { await push(tg, { force: true }); await save(tg); } catch { /* отправится при следующей синхронизации */ }
@@ -327,9 +329,31 @@ export async function decline(inv) {
 // IP-адреса (живёт 2 часа), приложение при запуске его забирает.
 const utf8b64 = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
 const b64utf8 = (s) => JSON.parse(new TextDecoder().decode(unb64u(s)));
-export async function putHandoff(seed) {
-  const res = await fetch(apiUrl() + '/h', { method: 'PUT', body: utf8b64({ s: seed, ts: Date.now() }), cache: 'no-store', headers: { 'Content-Type': 'text/plain' } });
+async function putHandoffObj(o) {
+  const res = await fetch(apiUrl() + '/h', { method: 'PUT', body: utf8b64({ ...o, ts: Date.now() }), cache: 'no-store', headers: { 'Content-Type': 'text/plain' } });
   if (!res.ok) throw new Error('http ' + res.status);
+}
+export const putHandoff = (seed) => putHandoffObj({ s: seed });
+
+// iPhone: Safari и приложение с экрана «Домой» хранят данные раздельно.
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const isAuthor = (tg = state()) => !!tg && tg.slot === 'a';
+export const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+export const inIPhoneSafari = () => isIOS() && !isStandalone();
+
+// Перенести совместную цель из Safari в приложение: оставляем её на сервере
+// под хэшем IP (2 часа), у себя — забываем (на сервере ничего не удаляем).
+export async function moveToApp() {
+  const tg = state();
+  if (!tg) return;
+  const st = { api: tg.api, room: tg.room, key: tg.key, seed: tg.seed || null, slot: tg.slot, goal: tg.goal, partnerName: tg.partnerName || '', seen: !!tg.seen };
+  await putHandoffObj({ m: st });
+  await store.setSetting('together', null);
+}
+// Принять перенесённую цель в приложении.
+export async function importMoved(st) {
+  await save({ ...st, partner: null, lastPull: 0, offline: false, createdAt: Date.now() });
+  try { await sync({ force: true }); } catch { /* синхронизируется позже */ }
 }
 export async function takeHandoff() {
   if (!apiUrl()) return null;
@@ -337,7 +361,13 @@ export async function takeHandoff() {
   if (!res.ok) return null;   // сервер ещё старый — тогда работает «Вставить приглашение»
   const v = await res.json();
   if (!v || !v.d) return null;
-  try { const o = b64utf8(v.d); return o && typeof o.s === 'string' && /^[A-Za-z0-9_-]{22}$/.test(o.s) ? o.s : null; } catch { return null; }
+  try {
+    const o = b64utf8(v.d);
+    if (o && typeof o.s === 'string' && /^[A-Za-z0-9_-]{22}$/.test(o.s)) return { seed: o.s };
+    const m = o && o.m;
+    if (m && /^https:\/\//.test(m.api) && /^[A-Za-z0-9_-]{22,64}$/.test(m.room) && m.key && (m.slot === 'a' || m.slot === 'b') && m.goal) return { move: m };
+    return null;
+  } catch { return null; }
 }
 export async function clearHandoff() {
   try { await fetch(apiUrl() + '/h', { method: 'DELETE', cache: 'no-store' }); } catch { /* истечёт сама */ }

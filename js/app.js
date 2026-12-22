@@ -342,8 +342,9 @@ async function main() {
     // Это приложение (с экрана «Домой») или браузер, где уже ведётся учёт, —
     // сразу «Принять / Отклонить». Иначе (на iPhone ссылка открылась в Safari,
     // а данные — в приложении) — страница приглашения с «Открыть в „Финансах“».
-    const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-    if (!standalone && !store.forecastReadiness().first) { showLanding(inv); return; }
+    // На iPhone в Safari — всегда страница «Открыть в „Финансах“» (данные
+    // приложения с экрана «Домой» отдельные, принимать здесь нельзя).
+    if (together.inIPhoneSafari() || (!together.isStandalone() && !store.forecastReadiness().first)) { showLanding(inv); return; }
     const go = () => { goSection('planning'); setTimeout(() => receiveInvite(inv), 300); };
     if (!store.getState().settings.onboarded) setTimeout(go, 1500); else go();
   };
