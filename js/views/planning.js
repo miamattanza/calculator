@@ -26,47 +26,82 @@ export function renderPlanning(root) {
   const nameInput = el('input.select', { type: 'text', placeholder: t('goal_name') });
   const amountInput = el('input.select', { type: 'text', inputmode: 'numeric', placeholder: `${t('goal_amount')}, ${sym}` });
   amountInput.addEventListener('input', () => { amountInput.value = amountInput.value.replace(/[^\d]/g, ''); });
+  const readGoal = () => {
+    const amount = parseInt(amountInput.value, 10);
+    if (!amount || amount <= 0) return null;
+    return { name: nameInput.value.trim() || '—', amount, currency: base };
+  };
   const calcBtn = el('button.btn-primary', {
     type: 'button', text: t('calc'),
     onClick: async () => {
-      const amount = parseInt(amountInput.value, 10);
-      if (!amount || amount <= 0) { amountInput.focus(); return; }
-      await store.saveGoal({ name: nameInput.value.trim() || '—', amount, currency: base });
+      const data = readGoal();
+      if (!data) { amountInput.focus(); return; }
+      await store.saveGoal(data);
       nameInput.value = ''; amountInput.value = '';
       toast(t('calc'));
     },
   });
-  root.appendChild(el('.card', {}, [nameInput, el('div', { style: { height: '10px' } }), amountInput, el('div', { style: { height: '12px' } }), calcBtn]));
+
+  const rd = store.forecastReadiness();
+  // «Копить вместе»: совместная цель (или ждущее приглашение).
+  const tgActive = !!together.state();
+  const tgPending = !!together.pendingInvite();
+  const tgServer = !!together.apiUrl();
+  // Кнопки «Копить вместе» / «по коду» — только когда подключён сервер.
+  const tgOn = rd.ready && !tgActive && tgServer;
+  // До месяца пользования кнопка видна, но заперта (замок, приглушена):
+  // нажатие открывает полное объяснение и через сколько дней откроется.
+  const tgLocked = !rd.ready && !tgActive && !tgPending && tgServer;
+
+  // Кнопка «Копить вместе» — рядом с «Рассчитать», сразу на виду.
+  const formKids = [nameInput, el('div', { style: { height: '10px' } }), amountInput, el('div', { style: { height: '12px' } })];
+  if (tgOn || tgLocked) {
+    const tgBtn = el('button.tg-form-btn' + (tgLocked ? '.locked' : ''), {
+      type: 'button',
+      'aria-disabled': tgLocked ? 'true' : null,
+      onClick: async () => {
+        if (tgLocked) { openTogetherInfo(); return; }
+        const data = readGoal();
+        if (!data) { toast(t('tg_enter_goal')); (nameInput.value ? amountInput : nameInput).focus(); return; }
+        const g = await store.saveGoal(data);
+        nameInput.value = ''; amountInput.value = '';
+        startTogether(g);
+      },
+    }, [
+      el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_btn') }),
+      tgLocked ? el('span.tg-lock', { html: LOCK_SVG }) : null,
+    ]);
+    formKids.push(el('.pl-btns', {}, [calcBtn, tgBtn]));
+    if (tgLocked) {
+      formKids.push(el('button.tg-form-note', { type: 'button', onClick: () => openTogetherInfo() }, [
+        el('span', { text: lockNote(rd) + ' ' }), el('span.tg-form-more', { text: t('tg_more') + ' ›' }),
+      ]));
+    }
+  } else {
+    formKids.push(calcBtn);
+  }
+  root.appendChild(el('.card', {}, formKids));
+
+  const goals = [...store.getState().goals].sort((a, b) => b.createdAt - a.createdAt);
+  if (tgActive) {
+    root.appendChild(togetherCard());
+    together.sync();   // тихо: свежие данные партнёра перерисуют экран
+  } else if (tgPending) {
+    root.appendChild(pendingInviteCard(rd));
+  }
 
   // Средний темп (в месяц). Как и прогноз — только после полного цикла
-  // (30 дней с первой записи, есть доходы и расходы). До этого — экран
-  // ожидания со счётчиком: по паре дней «месячный» темп получается случайным.
-  const rd = store.forecastReadiness();
+  // (30 дней с первой записи, есть доходы и расходы). До этого — компактная
+  // карточка ожидания со счётчиком (объяснение — по «Подробнее»), чтобы цели
+  // были видны без прокрутки.
   if (!rd.ready) {
-    root.appendChild(forecastWaitCard(rd, 'pl'));
+    root.appendChild(compactWaitCard(rd));
   } else {
     const est0 = store.planningEstimate(0);
     root.appendChild(el('.card.avg-card', {}, [
       el('.card-title', { text: t('monthly_rate') }),
       el('.avg-value', { class: est0.monthlyRate < 0 ? 'expense' : '', text: (est0.monthlyRate >= 0 ? '+' : '−') + money(Math.round(Math.abs(est0.monthlyRate)), base) }),
     ]));
-  }
-
-  // «Копить вместе»: совместная цель (или ждущее приглашение).
-  const tgActive = !!together.state();
-  // Кнопки «Копить вместе» / «по коду» — только когда подключён сервер.
-  const tgOn = rd.ready && !tgActive && !!together.apiUrl();
-  // До месяца пользования функция видна, но «заперта»: полупрозрачная кнопка
-  // и карточка-анонс — по нажатию полное объяснение и через сколько дней.
-  const tgLocked = !rd.ready && !tgActive && !!together.apiUrl();
-  const goals = [...store.getState().goals].sort((a, b) => b.createdAt - a.createdAt);
-  if (tgActive) {
-    root.appendChild(togetherCard());
-    together.sync();   // тихо: свежие данные партнёра перерисуют экран
-  } else if (together.pendingInvite()) {
-    root.appendChild(pendingInviteCard(rd));
-  } else if (tgLocked || (tgOn && !goals.length)) {
-    root.appendChild(teaserCard(rd));
   }
 
   // Список целей.
@@ -109,9 +144,6 @@ export function renderPlanning(root) {
         // Копить вместе — после месяца пользования, если совместной цели ещё нет.
         tgOn ? el('button.goal-together', { type: 'button', onClick: () => startTogether(g) }, [
           el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_btn') }),
-        ]) : tgLocked ? el('button.goal-together.locked', { type: 'button', onClick: () => openTogetherInfo() }, [
-          el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_btn') }),
-          el('span.tg-lock', { html: LOCK_SVG }),
         ]) : null,
         el('button.goal-del', {
           type: 'button', text: t('delete'),
@@ -131,22 +163,37 @@ const PEOPLE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" 
 
 const LOCK_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
-// «Через N дней» / «после месяца записей» — когда откроется «Копить вместе».
-function soonText(rd) {
-  return rd.first && rd.left > 0 ? t('tg_soon', { n: rd.left, d: daysWord(rd.left) }) : t('tg_soon_later');
+// Подпись под запертой кнопкой: через сколько дней и что нужен месяц у обоих.
+function lockNote(rd) {
+  return rd.first && rd.left > 0 ? t('tg_lock_note', { n: rd.left, d: daysWord(rd.left) }) : t('tg_lock_note_later');
 }
 
-// Карточка-анонс: до месяца — полупрозрачная «запертая» кнопка и срок;
-// после месяца без целей — подсказка, где появится кнопка.
-function teaserCard(rd) {
-  const locked = !rd.ready;
-  return el('button.card.tg-teaser' + (locked ? '.locked' : ''), { type: 'button', onClick: () => openTogetherInfo() }, [
-    el('.tg-teaser-head', {}, [
-      el('span.tg-teaser-btn', {}, [el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_btn') }), locked ? el('span.tg-lock', { html: LOCK_SVG }) : null]),
-      locked ? el('span.tg-soon', { text: soonText(rd) }) : null,
+// Компактное ожидание полного цикла: маленькое кольцо со счётчиком,
+// заголовок и «Прошло N из 30 дней»; длинное объяснение — по «Подробнее».
+// Для редких состояний (нет записей / не хватает дохода) — обычная карточка.
+function compactWaitCard(rd) {
+  if (!(rd.first && rd.left > 0)) return forecastWaitCard(rd, 'pl');
+  const R = 26, C = 2 * Math.PI * R;
+  const frac = Math.min(1, rd.passed / store.FORECAST_DAYS);
+  const ring = el('.plw-ring', {});
+  ring.innerHTML =
+    `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="${R}" class="fc-ring-bg"/>` +
+    `<circle cx="32" cy="32" r="${R}" class="fc-ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}" transform="rotate(-90 32 32)"/></svg>`;
+  ring.appendChild(el('.plw-num', { text: String(rd.left) }));
+  const msg = el('.plw-msg', { text: t('pl_msg') });
+  msg.hidden = true;
+  const more = el('button.plw-more', { type: 'button', text: t('tg_more') + ' ›', onClick: () => { msg.hidden = !msg.hidden; more.hidden = true; } });
+  return el('.card.plw', {}, [
+    el('.plw-row', {}, [
+      ring,
+      el('.plw-col', {}, [
+        el('.plw-title', { text: t('pl_wait_title') }),
+        el('.plw-sub', { text: t('fc_day_of', { n: rd.passed }) }),
+        more,
+      ]),
     ]),
-    el('.tg-teaser-text', { text: t(locked ? 'tg_teaser' : 'tg_teaser_ready') }),
-    el('.tg-more', { text: t('tg_more') + ' ›' }),
+    msg,
+    !rd.hasIncome ? el('.fc-hint', { text: t('pl_hint_income') }) : null,
   ]);
 }
 

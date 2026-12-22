@@ -1753,21 +1753,34 @@ body.reordering .entry-keypad.rec-drop .key-rec .key0-inner { transform: rotateY
   background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tg-invite-text { font-size: 15px; line-height: 1.45; color: var(--text-2); text-align: center; }
 .tg-copy { margin: 0; }
-/* «Копить вместе» до месяца пользования: видна, но заперта. */
-.goal-together.locked { opacity: .45; }
-.tg-lock { display: inline-flex; margin-left: 1px; }
+/* Форма цели: «Рассчитать» и «Копить вместе» — две равные кнопки в ряд. */
+.pl-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.pl-btns > button { flex: 1 1 0; min-width: max-content; }
+.tg-form-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 13px 14px; border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent); font: inherit; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.tg-form-btn svg { display: block; flex: none; }
+.tg-form-btn:active { opacity: .8; }
+/* Заперта до полного месяца у обоих: приглушена, с замком, но нажимается (объяснение). */
+.tg-form-btn.locked { color: var(--text-3); border-color: var(--separator, color-mix(in srgb, var(--text-3) 35%, transparent)); background: var(--fill); }
+.tg-form-btn.locked > span:not(.tg-lock) { opacity: .75; }
+.tg-form-btn .tg-lock { position: absolute; top: 5px; right: 6px; display: flex; }
 .tg-lock svg { display: block; }
-.tg-teaser { display: block; width: 100%; text-align: left; font: inherit; color: inherit; border: none; cursor: pointer;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 22%, transparent); }
-.tg-teaser:active { opacity: .8; }
-.tg-teaser-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.tg-teaser-btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px 8px 12px; border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-size: 15px; font-weight: 600; }
-.tg-teaser-btn svg { display: block; }
-.tg-teaser.locked .tg-teaser-btn { opacity: .5; }
-.tg-soon { font-size: 13px; color: var(--text-3); white-space: nowrap; }
-.tg-teaser-text { margin-top: 10px; font-size: 14px; line-height: 1.4; color: var(--text-2); }
-.tg-more { margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.tg-form-note { display: block; width: 100%; margin-top: 10px; padding: 0; background: none; border: none; text-align: left;
+  font: inherit; font-size: 13px; line-height: 1.4; color: var(--text-3); }
+.tg-form-more { color: var(--accent); font-weight: 600; white-space: nowrap; }
+/* Компактное ожидание полного цикла на «Планировании». */
+.plw-row { display: flex; align-items: center; gap: 14px; }
+.plw-ring { position: relative; width: 64px; height: 64px; flex: none; }
+.plw-ring svg { width: 100%; height: 100%; display: block; }
+.plw-ring .fc-ring-bg, .plw-ring .fc-ring-fg { stroke-width: 6; }
+.plw-num { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.plw-col { min-width: 0; }
+.plw-title { font-size: 16px; font-weight: 700; color: var(--text); }
+.plw-sub { margin-top: 2px; font-size: 14px; color: var(--text-2); }
+.plw-more { margin-top: 4px; padding: 0; background: none; border: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--accent); }
+.plw-msg { margin-top: 12px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.plw .fc-hint { margin-top: 10px; }
 .tg-what { display: block; margin: 0 auto 20px; padding: 6px 10px; background: none; border: none; font: inherit; font-size: 14px; color: var(--text-3); text-decoration: underline; text-underline-offset: 3px; }
 .tg-info { gap: 14px; }
 .tg-info-sec { text-align: left; }
