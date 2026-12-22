@@ -297,14 +297,19 @@ export function openSearch(initial = {}) {
       // Открыто из аналитики — какой период показан (пока даты в фильтре не меняли).
       initial.period && f.dateFrom === initial.dateFrom && f.dateTo === initial.dateTo
         ? el('.search-summary-period', { text: initial.period }) : null,
-      el('.search-summary-main', {}, [
-        el('span', { text: t('found_sum', { n: counted.length, sum: signedMoney(Math.round(net), base) }) }),
-        Math.round(full) !== Math.round(net) ? el('span.search-summary-full', { text: ' ' + t('split_full', { sum: signedMoney(Math.round(full), base) }) }) : null,
-      ]),
-      counted.length ? el('.search-summary-avg', {}, [
-        el('span', { text: t('avg_per_day', { sum: avgTxt }) }),
-        el('span.search-summary-days', { text: ' (' + t('avg_days', { n: days, d: daysWord(days) }) + ')' }),
-      ]) : null,
+      el('.search-summary-main', { text: t('found_sum', { n: counted.length, sum: signedMoney(Math.round(net), base) }) }),
+      // Вторая строка — та же высота при любом режиме: со сплитом (если что-то
+      // поделено) — «без сплита …» и среднее в день, иначе — среднее за период.
+      !counted.length ? null
+        : Math.round(full) !== Math.round(net)
+          ? el('.search-summary-avg', {}, [
+            el('span.search-summary-full', { text: t('split_full2', { sum: signedMoney(Math.round(full), base) }) }),
+            el('span', { text: ' · ' + t('per_day_short', { sum: avgTxt }) }),
+          ])
+          : el('.search-summary-avg', {}, [
+            el('span', { text: t('avg_per_day', { sum: avgTxt }) }),
+            el('span.search-summary-days', { text: ' (' + t('avg_days', { n: days, d: daysWord(days) }) + ')' }),
+          ]),
     ].filter(Boolean));
     // Отметка на кнопке, если задан хотя бы один дополнительный фильтр.
     const adv = !!(f.categoryId || f.dateFrom || f.dateTo || f.amountMin || f.amountMax || f.noFav);

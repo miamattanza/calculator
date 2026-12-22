@@ -515,13 +515,29 @@ export async function deleteTransaction(id) {
 }
 
 // Сумма операции в базовой валюте.
-// «Сплит»: делитель из комментария — «/2», «/ 3» или отдельное число «2», «4»
-// (от 2 до 100). Нет числа — 1 (сумма целиком).
+// «Сплит»: делитель из комментария — «/2», «÷3», дробь «½ ⅓ ¼…» или отдельное
+// число («2», «(2)», «обед, 3», «2.»), от 2 до 100. Число, слитое с буквами
+// («2шт», «Т2»), и десятичные («2.5») не считаются. Нет числа — 1.
+const SPLIT_FRAC = { '½': 2, '⅓': 3, '¼': 4, '⅕': 5, '⅙': 6, '⅐': 7, '⅛': 8, '⅑': 9, '⅒': 10 };
 export function splitDivisor(trx) {
   const n = String((trx && trx.note) || '');
-  let m = n.match(/\/\s*(\d{1,3})(?!\d)/);
-  if (!m) m = n.match(/(?:^|\s)(\d{1,3})(?=\s|$)/);
-  const d = m ? parseInt(m[1], 10) : 1;
+  let d = 1;
+  let m = n.match(/[\/÷]\s*(\d{1,3})(?!\d)/);
+  if (m) d = parseInt(m[1], 10);
+  else {
+    const fr = n.match(/[½⅓¼⅕⅙⅐⅛⅑⅒]/);
+    if (fr) d = SPLIT_FRAC[fr[0]];
+    else {
+      // Отдельное число: по бокам не буквы/цифры; часть десятичного («2.5») — нет.
+      for (const t of n.matchAll(/\d+(?:[.,]\d+)?/g)) {
+        const before = n[t.index - 1] || ' ', after = n[t.index + t[0].length] || ' ';
+        if (/[\p{L}\p{N}]/u.test(before) || /[\p{L}\p{N}]/u.test(after)) continue;
+        if (!/^\d{1,3}$/.test(t[0])) continue;
+        d = parseInt(t[0], 10);
+        break;
+      }
+    }
+  }
   return d >= 2 && d <= 100 ? d : 1;
 }
 
