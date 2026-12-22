@@ -105,7 +105,8 @@ export function renderPlanning(root) {
 
   // Список целей.
   if (!goals.length) {
-    root.appendChild(el('.empty-inline', { text: t('no_goals') }));
+    // Совместная цель есть — значит, нет только личных.
+    root.appendChild(el('.empty-inline', { text: t(tgActive ? 'no_personal_goals' : 'no_goals') }));
     if (tgServer && !tgActive && !tgPending) root.appendChild(pasteInviteBtn());
     return;
   }
