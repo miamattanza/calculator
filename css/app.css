@@ -1769,6 +1769,16 @@ body.reordering .entry-keypad.rec-drop .key-rec .key0-inner { transform: rotateY
 .tg-form-note { display: block; width: 100%; margin-top: 10px; padding: 0; background: none; border: none; text-align: left;
   font: inherit; font-size: 13px; line-height: 1.4; color: var(--text-3); }
 .tg-form-more { color: var(--accent); font-weight: 600; white-space: nowrap; }
+/* Личные цели рядом с совместной. */
+.goal-kind { display: inline-block; margin-bottom: 6px; padding: 2px 9px; border-radius: 999px; background: var(--fill);
+  font-size: 12px; font-weight: 600; color: var(--text-2); }
+.goal-share { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px;
+  border-top: 0.5px solid var(--separator, color-mix(in srgb, var(--text-3) 30%, transparent)); }
+.goal-share-text { min-width: 0; }
+.goal-share-t { font-size: 15px; font-weight: 600; color: var(--text); }
+.goal-share-h { margin-top: 2px; font-size: 13px; line-height: 1.35; color: var(--text-3); }
+.goal-bought { margin-right: auto; padding: 0; background: none; border: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--green, #2e9d4f); }
+.tg-own { margin-top: 6px; font-size: 13px; line-height: 1.35; color: var(--text-2); }
 /* Компактное ожидание полного цикла на «Планировании». */
 .plw-row { display: flex; align-items: center; gap: 14px; }
 .plw-ring { position: relative; width: 64px; height: 64px; flex: none; }

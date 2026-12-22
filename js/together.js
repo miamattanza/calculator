@@ -81,7 +81,37 @@ async function api(tg, method, path = '', body) {
 }
 
 // ---- Мои числа в валюте цели -------------------------------------------------
-async function myNumbers(goal) {
+// Цель, из которой сделана совместная (у создателя она есть в списке целей).
+// Для совместных целей, созданных до 2.73 (без srcId), — по названию и сумме.
+export function isSharedSource(g, tg = state()) {
+  if (!tg || !tg.goal || !g) return false;
+  if (tg.srcId) return g.id === tg.srcId;
+  return g.name === tg.goal.name && Number(g.amount) === Number(tg.goal.amount);
+}
+
+// Личные цели — все, кроме исходной для совместной.
+export function personalGoals(tg = state()) {
+  return store.getState().goals.filter((g) => !isSharedSource(g, tg));
+}
+
+// Личные цели с отметкой «Копить раньше совместной» (по умолчанию — да):
+// их сумма вычитается из своей доли. Возвращает сумму в основной валюте и
+// названия (названия остаются на этом телефоне — партнёру не уходят).
+export function ownDeduction(tg = state()) {
+  let base = 0;
+  const names = [];
+  for (const g of personalGoals(tg)) {
+    if (g.beforeShared === false) continue;
+    const r = store.rateToBase(g.currency || store.baseCurrency());
+    if (!r) continue;
+    base += (Number(g.amount) || 0) * r;
+    names.push(g.name);
+  }
+  return { base, names };
+}
+
+async function myNumbers(tg) {
+  const goal = tg.goal;
   const rd = store.forecastReadiness();
   const est = store.planningEstimate(0);
   const cur = goal.currency || store.baseCurrency();
@@ -91,9 +121,12 @@ async function myNumbers(goal) {
     const r = store.rateToBase(cur);
     k = r ? 1 / r : null;
   }
+  // Своя доля: свободный остаток минус личные цели «раньше совместной»
+  // (может уйти в минус — тогда на совместную пойдёт только будущий темп).
+  const bal = Math.max(0, est.balance) - ownDeduction(tg).base;
   return {
     ready: rd.ready, left: rd.left,
-    bal: k == null ? null : Math.round(est.balance * k),
+    bal: k == null ? null : Math.round(bal * k),
     rate: k == null ? null : Math.round(est.dailyRate * k * 100) / 100,
     cur,
   };
@@ -103,7 +136,7 @@ async function save(tg) { await store.setSetting('together', tg); }
 
 // Отправить свои числа (если изменились или давно не отправляли).
 async function push(tg, { force = false } = {}) {
-  const me = await myNumbers(tg.goal);
+  const me = await myNumbers(tg);
   const payload = { v: 1, ...me, goal: tg.goal };
   const hash = JSON.stringify(payload);
   const now = Date.now();
@@ -159,7 +192,7 @@ export function sync({ force = false } = {}) {
 // Создать совместную цель из своей цели. Возвращает состояние.
 export async function create(goal) {
   const tg = {
-    api: apiUrl(), room: b64u(rand(16)), key: b64u(rand(32)), slot: 'a',
+    api: apiUrl(), room: b64u(rand(16)), key: b64u(rand(32)), slot: 'a', srcId: goal.id || null,
     goal: { name: goal.name, amount: Number(goal.amount) || 0, currency: goal.currency || store.baseCurrency(), ts: Date.now() },
     partner: null, seen: false, createdAt: Date.now(),
   };
@@ -212,17 +245,18 @@ export async function dropPendingInvite() { await store.setSetting('togetherInvi
 export async function estimate() {
   const tg = state();
   if (!tg || !tg.goal) return null;
-  const me = await myNumbers(tg.goal);
+  const me = await myNumbers(tg);
   const amount = Number(tg.goal.amount) || 0;
   const alone = (bal, rate) => {
     if (bal == null || rate == null) return { kind: 'unknown' };
-    const need = amount - Math.max(0, bal);
+    // bal уже без личных целей «раньше совместной» и может быть меньше нуля.
+    const need = amount - bal;
     if (need <= 0) return { kind: 'now' };
     if (rate <= 0) return { kind: 'never' };
     const days = Math.ceil(need / rate);
     return { kind: 'date', days, date: addDays(dateISO(), days) };
   };
-  const res = { goal: tg.goal, mine: alone(me.bal, me.rate), offline: !!tg.offline, partnerTs: tg.partner ? tg.partner.ts : null };
+  const res = { goal: tg.goal, mine: alone(me.bal, me.rate), offline: !!tg.offline, partnerTs: tg.partner ? tg.partner.ts : null, ownNames: ownDeduction(tg).names };
   if (!tg.partner) { res.state = tg.seen ? 'left' : 'waiting'; return res; }
   const p = tg.partner.p;
   if (!p.ready) { res.state = 'partner_wait'; res.partnerLeft = p.left || 0; return res; }

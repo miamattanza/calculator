@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { el, clear, confirmDialog, choiceDialog, toast, sheet, field } from '../dom.js';
+import { el, clear, confirmDialog, choiceDialog, toast, sheet, field, toggle } from '../dom.js';
 import { money, formatDate, CURRENCIES } from '../format.js';
 import { forecastWaitCard, daysWord } from './forecast.js';
 import * as together from '../together.js';
@@ -39,6 +39,8 @@ export function renderPlanning(root) {
       await store.saveGoal(data);
       nameInput.value = ''; amountInput.value = '';
       toast(t('calc'));
+      // Новая личная цель сдвигает совместный срок — партнёру сразу.
+      if (together.state()) together.sync({ force: true });
     },
   });
 
@@ -82,7 +84,9 @@ export function renderPlanning(root) {
   }
   root.appendChild(el('.card', {}, formKids));
 
-  const goals = [...store.getState().goals].sort((a, b) => b.createdAt - a.createdAt);
+  // При совместной цели её исходная цель показывается только карточкой
+  // «Вместе», остальные — личные.
+  const goals = (tgActive ? together.personalGoals() : [...store.getState().goals]).sort((a, b) => b.createdAt - a.createdAt);
   if (tgActive) {
     root.appendChild(togetherCard());
     together.sync();   // тихо: свежие данные партнёра перерисуют экран
@@ -134,20 +138,48 @@ export function renderPlanning(root) {
         el('.goal-loan', { text: t('loan_info') }),
       ]);
     }
+    // При совместной цели: метка «Личная» и переключатель «Копить раньше
+    // совместной» — включён: сумма вычитается из своей доли в совместной.
+    const before = g.beforeShared !== false;
+    const shareRow = tgActive ? el('.goal-share', {}, [
+      el('.goal-share-text', {}, [
+        el('.goal-share-t', { text: t('tg_before_shared') }),
+        el('.goal-share-h', { text: t(before ? 'tg_before_on' : 'tg_before_off') }),
+      ]),
+      toggle(before, async (v) => { await store.saveGoal({ ...g, beforeShared: v }); together.sync({ force: true }); }),
+    ]) : null;
     root.appendChild(el('.card.goal-card', {}, [
+      tgActive ? el('.goal-kind', { text: t('tg_personal') }) : null,
       el('.goal-head', {}, [
         el('.goal-name', { text: g.name }),
         el('.goal-amount', { text: money(g.amount, g.currency || base) }),
       ]),
       resultNode,
+      shareRow,
       el('.goal-actions', {}, [
         // Копить вместе — после месяца пользования, если совместной цели ещё нет.
         tgOn ? el('button.goal-together', { type: 'button', onClick: () => startTogether(g) }, [
           el('span', { html: PEOPLE_SVG }), el('span', { text: t('tg_btn') }),
         ]) : null,
+        // Куплено — цель уходит из расчёта (покупка уже есть в расходах,
+        // иначе её сумма вычиталась бы из совместной дважды).
+        tgActive ? el('button.goal-bought', {
+          type: 'button', text: t('tg_bought'),
+          onClick: async () => {
+            const ok = await choiceDialog(t('tg_bought_q', { goal: g.name }), [{ label: t('tg_bought'), value: true, primary: true }, { label: t('cancel'), value: false }]);
+            if (!ok) return;
+            await store.deleteGoal(g.id);
+            toast(t('tg_bought_toast', { goal: g.name }));
+            together.sync({ force: true });
+          },
+        }) : null,
         el('button.goal-del', {
           type: 'button', text: t('delete'),
-          onClick: async () => { if (await confirmDialog(t('confirm_delete'))) store.deleteGoal(g.id); },
+          onClick: async () => {
+            if (!(await confirmDialog(t('confirm_delete')))) return;
+            await store.deleteGoal(g.id);
+            if (tgActive) together.sync({ force: true });
+          },
         }),
       ]),
     ]));
@@ -210,6 +242,7 @@ export function openTogetherInfo() {
     sec(t('tg_info_what_t'), t('tg_info_what')),
     sec(t('tg_info_see_t'), t('tg_info_see')),
     sec(t('tg_info_how_t'), t('tg_info_how')),
+    sec(t('tg_info_personal_t'), t('tg_info_personal')),
     el('.tg-info-sec.tg-info-when' + (rd.ready ? '.ready' : ''), {}, [el('.tg-info-t', { text: t('tg_info_when_t') }), el('.tg-info-p', { text: when })]),
     el('button.btn-primary', { type: 'button', text: t('ob_done_btn'), onClick: () => m.close() }),
   ]);
@@ -261,6 +294,10 @@ function togetherCard() {
           : el('.goal-eta.tg-eta', {}, [el('span.goal-eta-date', { class: tgt.kind === 'never' ? 'warn' : '', text: (tgt.kind === 'now' ? '✅ ' : '') + etaText(tgt) })]),
         el('.tg-alone', { text: t('tg_alone') + ' ' + etaText(e.mine, true) }),
       ]));
+    }
+    // Свои личные цели «раньше совместной» — видны только себе.
+    if (e.ownNames && e.ownNames.length && e.state !== 'left') {
+      body.appendChild(el('.tg-own', { text: t('tg_with_personal', { list: e.ownNames.join(', ') }) }));
     }
     if (e.offline) body.appendChild(el('.goal-loan', { text: t('tg_offline') }));
     else if (e.partnerTs && Date.now() - e.partnerTs > 3 * 86400000) body.appendChild(el('.goal-loan', { text: t('tg_updated', { date: formatDate(new Date(e.partnerTs).toISOString().slice(0, 10), { day: 'numeric', month: 'long' }) }) }));
