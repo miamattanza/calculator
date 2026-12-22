@@ -781,7 +781,9 @@ export function openRateDialog(code, onDone) {
   setTimeout(() => input.focus(), 250);
 }
 
-export function openConverter() {
+// opts: { amount, currency } — открыть сразу с набранной суммой и её валютой
+// (долгое нажатие на «.» после ввода суммы на главном экране).
+export function openConverter(opts = {}) {
   const base = store.baseCurrency();
   const codes = Object.keys(CURRENCIES);
   const rateFor = (c) => (c === base ? 1 : store.rateToBase(c));
@@ -820,13 +822,14 @@ export function openConverter() {
   const defOther = local && local !== base ? local : (base !== 'USD' ? 'USD' : 'EUR');
   const s0 = store.getState().settings;
   const cur = store.currentCurrency();
-  let from = cur && CURRENCIES[cur] ? cur : base;
+  let from = opts.currency && CURRENCIES[opts.currency] ? opts.currency : cur && CURRENCIES[cur] ? cur : base;
   let to = s0.convTo && CURRENCIES[s0.convTo] && s0.convTo !== from ? s0.convTo
     : (from !== base ? base : defOther);
   if (from === to) to = from === 'USD' ? 'EUR' : 'USD';
 
   const body = el('.form');
-  const amountInput = el('input.select.conv-amount', { type: 'text', inputmode: 'decimal', value: '100' });
+  const startAmt = Number(opts.amount) > 0 ? String(Math.round(Number(opts.amount) * 100) / 100) : '100';
+  const amountInput = el('input.select.conv-amount', { type: 'text', inputmode: 'decimal', value: startAmt });
   amountInput.addEventListener('input', () => { amountInput.value = amountInput.value.replace(/[^\d.,]/g, ''); calc(); });
   const fromSel = el('select.select');
   const toSel = el('select.select');

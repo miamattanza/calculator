@@ -1466,7 +1466,12 @@ export function renderHome(root) {
     '</g>' +
     '<text x="13" y="45" text-anchor="middle" font-size="17" font-weight="700" fill="currentColor" font-family="-apple-system,system-ui,sans-serif">€</text>' +
     '</svg>' }));
-  attachHold(dotKey, pressDot, () => openConverter());
+  // Долгое нажатие — конвертер сразу с набранной суммой (итог выражения) и её валютой.
+  attachHold(dotKey, pressDot, () => {
+    const tail = parseFloat(entryDigits) || 0;
+    const v = sumParts.length ? evalTape(sumParts, tail) : tail;
+    openConverter(v > 0 ? { amount: v, currency: entryCur() } : {});
+  });
   keypad.appendChild(dotKey);
   // Клавиша «0»: в режиме перемещения переворачивается на тыльную сторону —
   // мусорную корзину с крышкой (перетаскивание категории сюда её удаляет).
