@@ -177,22 +177,17 @@ export function openTransactionForm(existing, opts = {}) {
     onSelect: (id) => { model.categoryId = id; },
   });
 
-  // Дата: посередине — СЕГОДНЯШНЯЯ дата (тап открывает календарь), по бокам —
-  // кнопки сдвига «Вчера» / «Завтра». Выбранный сдвиг показывает подсвеченная
-  // боковая кнопка («Вчера», «Позавчера», … «Неделю назад»; «Завтра», …
-  // «Через неделю») — дата посередине при этом остаётся сегодняшней, чтобы не
-  // дублировать подпись кнопки. Только дата дальше недели (выбрана в
-  // календаре) показывается посередине — с подсветкой. При смене дня число
-  // слегка «подпрыгивает».
+  // Дата: посередине — ВЫБРАННАЯ дата (тап открывает календарь; не сегодня —
+  // с подсветкой). По бокам — кнопки следующего шага: слева «Вчера» →
+  // «Позавчера» → … → «Неделю назад» → «Сегодня», справа «Завтра» →
+  // «Послезавтра» → … → «Через неделю» → «Сегодня». Подпись кнопки — то, что
+  // произойдёт при нажатии; дата посередине сразу меняется и «подпрыгивает».
   const offsetOf = (iso) => daysBetween(iso, dateISO());   // >0 — прошлое, <0 — будущее
   const dayText = el('span.date-day');
   const restText = el('span.date-rest');
   const dateCaret = el('span.date-caret', { 'aria-hidden': 'true', text: '▾' });
   const nativeDate = el('input.date-native', { type: 'date', value: model.date, 'aria-label': t('date') });
   const dateDisp = el('.date-disp', {}, [dayText, restText, dateCaret]);
-  // Слева — прошлое (Вчера → Позавчера → … → Неделю назад → Сегодня), справа —
-  // будущее (Завтра → Послезавтра → … → Через неделю → Сегодня). Пока дата в
-  // будущем, левая кнопка — «Сегодня» (быстро вернуться).
   const relBtn = el('button.date-rel', { type: 'button' });
   const futBtn = el('button.date-rel.date-rel-fut', { type: 'button' });
   const futureHint = el('.date-future-hint', { text: t('pending_hint') });
@@ -204,36 +199,27 @@ export function openTransactionForm(existing, opts = {}) {
     let fs = parseFloat(getComputedStyle(b).fontSize) || 14;
     while ((b.scrollWidth > b.clientWidth + 0.5 || b.scrollHeight > b.clientHeight + 0.5) && fs > 11) { fs -= 0.5; b.style.fontSize = fs + 'px'; }
   };
-  let shownIso = null;
+  // Следующий шаг назад / вперёд (в днях от сегодня: >0 — назад).
+  const nextBack = (n) => (n < 0 ? 0 : n < 7 ? n + 1 : n === 7 ? 0 : 1);
+  const nextFwd = (n) => (n > 0 ? 0 : -n < 7 ? n - 1 : -n === 7 ? 0 : -1);
   const renderDate = (bump) => {
     const n = offsetOf(model.date);
-    const future = n < 0;
-    const pastBtn = n >= 1 && n <= 7;      // выбор показан левой кнопкой
-    const futBtnOn = n <= -1 && n >= -7;   // выбор показан правой кнопкой
-    // Посередине — сегодня, если выбор виден на боковой кнопке (или это сегодня);
-    // иначе — сама выбранная дата (дальше недели), с подсветкой.
-    const custom = n !== 0 && !pastBtn && !futBtnOn;
-    const iso = custom ? model.date : dateISO();
+    const iso = model.date;
     const d = new Date(iso + 'T00:00:00');
     dayText.textContent = String(d.getDate());
     // Год — только если не текущий: дата между двумя кнопками должна умещаться
     // в одну строку даже на узком экране.
     const sameYear = iso.slice(0, 4) === dateISO().slice(0, 4);
     restText.textContent = formatDate(iso, sameYear ? { month: 'short' } : { month: 'short', year: 'numeric' });
-    dateDisp.classList.toggle('picked', custom);
-    relBtn.textContent = pastBtn ? relDayText(n) : futBtnOn ? t('today') : t('yesterday');
-    futBtn.textContent = futBtnOn ? relDayText(n) : t('tomorrow');
+    dateDisp.classList.toggle('picked', n !== 0);
+    dateDisp.classList.toggle('future', n < 0);
+    relBtn.textContent = relDayText(nextBack(n));
+    futBtn.textContent = relDayText(nextFwd(n));
     fitBtn(relBtn); fitBtn(futBtn);
-    relBtn.classList.toggle('idle', !pastBtn);
-    futBtn.classList.toggle('idle', !futBtnOn);
-    futBtn.classList.toggle('future', futBtnOn);
-    futureHint.style.display = future ? '' : 'none';
-    // «Подпрыгивает» то, что поменялось: число посередине или активная кнопка.
-    if (bump) {
-      const target = iso !== shownIso ? dayText : (pastBtn ? relBtn : futBtnOn ? futBtn : dayText);
-      target.classList.remove('bump'); void target.offsetWidth; target.classList.add('bump');
-    }
-    shownIso = iso;
+    relBtn.classList.add('idle');
+    futBtn.classList.add('idle');
+    futureHint.style.display = n < 0 ? '' : 'none';
+    if (bump) { dayText.classList.remove('bump'); void dayText.offsetWidth; dayText.classList.add('bump'); }
     afterDate();
   };
   // На iPhone выбор в календаре иногда приходит только событием «input»
@@ -249,16 +235,8 @@ export function openTransactionForm(existing, opts = {}) {
     model.date = iso; nativeDate.value = iso;
     renderDate(true);
   };
-  relBtn.addEventListener('click', () => {
-    const n = offsetOf(model.date);
-    // Вчера → Позавчера → … → Неделю назад → Сегодня; из будущего («Сегодня») —
-    // сегодня; с сегодня или с далёкой даты — вчера.
-    setOffset(n >= 1 && n < 7 ? n + 1 : n === 7 ? 0 : (n <= -1 && n >= -7) ? 0 : 1);
-  });
-  futBtn.addEventListener('click', () => {
-    const ahead = -offsetOf(model.date);
-    setOffset(-(ahead >= 1 && ahead < 7 ? ahead + 1 : ahead === 7 ? 0 : 1));
-  });
+  relBtn.addEventListener('click', () => setOffset(nextBack(offsetOf(model.date))));
+  futBtn.addEventListener('click', () => setOffset(nextFwd(offsetOf(model.date))));
   renderDate(false);
   // Подгонка шрифта возможна только когда форма уже на экране.
   requestAnimationFrame(() => { fitBtn(relBtn); fitBtn(futBtn); });
