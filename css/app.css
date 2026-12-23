@@ -1872,3 +1872,5 @@ button.avg-card:active { opacity: .85; }
 .split-btn .split-ic sub { font-size: 11px; transform: translateY(3px); }
 .trx-amount.split .trx-amount-orig { color: var(--accent); }
 .search-summary-full { font-weight: 600; color: var(--accent); }
+/* Ручной курс в конвертере — пометка цветом. */
+.conv-rate-btn.manual { color: var(--accent); font-weight: 600; }

@@ -5,7 +5,7 @@ import * as store from '../store.js';
 import { t, availableLangs, LANG_NAMES } from '../i18n.js';
 import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, rowCols, swipeDeleteRow, fromTouch, segmented } from '../dom.js';
 import { playReminderSound, trxAmountNode } from './transactions.js';
-import { CURRENCIES, currencyFlag } from '../format.js';
+import { CURRENCIES, currencyFlag, formatDate, dateISO } from '../format.js';
 import { updateRates, ensureRate, preciseRate, localCurrency } from '../rates.js';
 import { APP_VERSION } from '../models.js';
 import { iconByKey, iconsByType } from '../icons.js';
@@ -756,6 +756,50 @@ function fmtNum(v) {
 const sym = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
 
 // Ввод курса вручную (запасной путь — когда онлайн-курсы недоступны).
+// Ручной курс на срок (долгое нажатие на валюту в конвертере): 1 день,
+// 1 неделя (по умолчанию) или 1 месяц. Сохраняется в manualRates.
+export function openManualRateDialog(code, onDone) {
+  const base = store.baseCurrency();
+  let saved = false;
+  const known = store.rateToBase(code);
+  const input = el('input.select', { type: 'text', inputmode: 'decimal', placeholder: '0', value: known ? String(preciseRate(known)) : '' });
+  const err = el('.form-error');
+  let days = 7;
+  const term = segmented([
+    { value: 1, label: t('term_day') }, { value: 7, label: t('term_week') }, { value: 30, label: t('term_month') },
+  ], days, (v) => { days = v; });
+  const saveBtn = el('button.btn-primary', { type: 'button', text: t('save') });
+  const man = store.manualRate(code);
+  const resetBtn = man ? el('button.tg-old', { type: 'button', text: t('rate_manual_reset') }) : null;
+  const body = el('.form', {}, [
+    el('.rate-dialog-q', { text: `1 ${code} = ? ${base}` }),
+    input,
+    el('.group-caption', { text: t('rate_term') }),
+    term,
+    el('.setting-hint', { text: t('rate_manual_hint') }),
+    err, saveBtn, resetBtn,
+  ]);
+  const modal = sheet(t('rate_manual_title', { code }), body, { onClose: () => { if (!saved && onDone) onDone(false); } });
+  input.addEventListener('input', () => { input.value = input.value.replace(/[^\d.,]/g, ''); });
+  saveBtn.addEventListener('click', async () => {
+    const v = parseFloat((input.value || '').replace(',', '.'));
+    if (!(v > 0)) { err.textContent = t('invalid_amount'); return; }
+    const until = new Date(); until.setDate(until.getDate() + days); until.setHours(23, 59, 59, 0);
+    const next = { ...(store.getState().settings.manualRates || {}) };
+    next[code] = { rate: preciseRate(v), until: until.getTime() };
+    await store.setSetting('manualRates', next);
+    toast(t('rate_manual_saved', { code, date: formatDate(dateISO(until), { day: 'numeric', month: 'long' }) }));
+    saved = true; modal.close(); if (onDone) onDone(true);
+  });
+  if (resetBtn) resetBtn.addEventListener('click', async () => {
+    const next = { ...(store.getState().settings.manualRates || {}) };
+    delete next[code];
+    await store.setSetting('manualRates', next);
+    saved = true; modal.close(); if (onDone) onDone(true);
+  });
+  setTimeout(() => input.focus(), 250);
+}
+
 export function openRateDialog(code, onDone) {
   const base = store.baseCurrency();
   let saved = false;
@@ -865,9 +909,11 @@ export function openConverter(opts = {}) {
     const rows = uniq([base, ...getList()]).filter((c) => c !== from);
     for (const c of rows) {
       const r = rateFor(c);
-      const rateBtn = el('button.conv-rate-btn', {
+      const man = c !== base ? store.manualRate(c) : null;
+      const manTxt = man ? ' · ' + t('rate_manual_until', { date: formatDate(dateISO(new Date(man.until)), { day: 'numeric', month: 'short' }) }) : '';
+      const rateBtn = el('button.conv-rate-btn' + (man ? '.manual' : ''), {
         type: 'button',
-        text: c === base ? (CURRENCIES[c].name || '') : (r == null ? t('set_rate') : `1 ${c} = ${fmtNum(r)} ${sym(base)}`),
+        text: c === base ? (CURRENCIES[c].name || '') : (r == null ? t('set_rate') : `1 ${c} = ${fmtNum(r)} ${sym(base)}${manTxt}`),
         onClick: (e) => { e.stopPropagation(); if (c !== base) openRateDialog(c, (ok) => { if (ok) redraw(); }); },
       });
       const content = el('.conv-row', { dataset: { cur: c } }, [
@@ -875,8 +921,23 @@ export function openConverter(opts = {}) {
         el('.conv-row-main', {}, [el('.conv-code', { text: c }), rateBtn]),
         el('.conv-val'),
       ]);
-      // Тап по строке — сделать её валютой «в».
-      content.addEventListener('click', () => { to = c; toSel.value = c; store.setSetting('convTo', c); calc(); });
+      // Тап по строке — сделать её валютой «в». Долгое нажатие — ручной курс на срок.
+      let holdT = null, held = false, sx = 0, sy = 0;
+      const cancelHold = () => { clearTimeout(holdT); holdT = null; };
+      content.addEventListener('pointerdown', (e) => {
+        if (c === base) return;
+        held = false; sx = e.clientX; sy = e.clientY;
+        holdT = setTimeout(() => {
+          held = true; holdT = null;
+          if (navigator.vibrate) { try { navigator.vibrate(12); } catch (er) {} }
+          openManualRateDialog(c, (ok) => { if (ok) redraw(); });
+        }, 550);
+      });
+      content.addEventListener('pointermove', (e) => { if (holdT && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancelHold(); });
+      content.addEventListener('pointerup', cancelHold);
+      content.addEventListener('pointercancel', cancelHold);
+      content.addEventListener('contextmenu', (e) => e.preventDefault());
+      content.addEventListener('click', () => { if (held) { held = false; return; } to = c; toSel.value = c; store.setSetting('convTo', c); calc(); });
       listWrap.appendChild(c === base ? content : swipeDeleteRow(content, async () => {
         await setList(getList().filter((x) => x !== c));
         redraw();
@@ -931,7 +992,12 @@ export function openConverter(opts = {}) {
     if (force) toast(ok ? t('rates_updated') : t('rates_error'));
     else if (!ok) status.textContent = t('rates_error');
   };
-  const updateBtn = el('button.btn-upload', { type: 'button', text: '🔄 ' + t('update_rates'), onClick: () => refresh(true) });
+  // «Обновить курсы онлайн» — и сбросить ручные курсы: всё снова по умолчанию.
+  const updateBtn = el('button.btn-upload', { type: 'button', text: '🔄 ' + t('update_rates'), onClick: async () => {
+    const had = Object.keys(store.getState().settings.manualRates || {}).length;
+    if (had) { await store.setSetting('manualRates', {}); toast(t('rates_manual_cleared')); redraw(); }
+    refresh(true);
+  } });
 
   body.append(
     field(t('amount'), amountInput).row,

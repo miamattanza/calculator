@@ -265,9 +265,17 @@ export function currentCurrency() {
 
 // Курс валюты к ОСНОВНОЙ: 1 <cur> = rateToBase(cur) основной валюты.
 // null — курс неизвестен (не задан вручную и не загружен).
+// Ручной курс со сроком (долгое нажатие на валюту в конвертере): пока срок
+// не истёк, он важнее курса онлайн. «Обновить курсы онлайн» сбрасывает его.
+export function manualRate(cur) {
+  const m = (state.settings.manualRates || {})[cur];
+  return m && Number(m.rate) > 0 && m.until > Date.now() ? m : null;
+}
 export function rateToBase(cur) {
   const base = state.settings.baseCurrency;
   if (cur === base) return 1;
+  const man = manualRate(cur);
+  if (man) return Number(man.rate);
   const v = Number((state.settings.rates || {})[cur]);
   return v > 0 ? v : null;
 }
