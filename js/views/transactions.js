@@ -1949,10 +1949,14 @@ export function renderHome(root) {
   const useCur = hasSwitch && settings[curKey] === 'current';
   // Сумма в валюте c: покупки в этой же валюте — как есть (точно), остальные —
   // через основную по курсу дня покупки и сегодняшнему курсу c.
+  // «Сплит» (кнопка ½, общая с полной историей): суммы с числом в комментарии
+  // делятся на него — в итоге месяца остаётся своя доля.
+  const splitOn = !!settings.histSplit;
+  const sd = (x) => (splitOn ? store.splitDivisor(x) : 1);
   const monthTotalIn = (c) => {
-    if (c === base) return monthTx.reduce((sum, x) => sum + store.baseAmount(x), 0);
+    if (c === base) return monthTx.reduce((sum, x) => sum + store.baseAmount(x) / sd(x), 0);
     const r = store.rateToBase(c) || 1;
-    return monthTx.reduce((sum, x) => sum + (x.currency === c ? Number(x.amount) || 0 : store.baseAmount(x) / r), 0);
+    return monthTx.reduce((sum, x) => sum + (x.currency === c ? Number(x.amount) || 0 : store.baseAmount(x) / r) / sd(x), 0);
   };
   const monthLbl = formatDate(mFrom, { month: 'long' });
   const curLabel = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
@@ -1997,6 +2001,19 @@ export function renderHome(root) {
     },
   });
   const favBox = el('.hist-fav-box' + (noFav ? '.nofav' : ''), {}, [favSw]);
+  // Кнопка «½» — «Сплит», как в полной истории (общая настройка histSplit).
+  const splitSw = el('button.hist-fav-switch.hist-split-switch' + (splitOn ? '.on' : ''), {
+    type: 'button', role: 'switch', 'aria-checked': splitOn ? 'true' : 'false', 'aria-label': t('split_btn'), title: t('split_btn'),
+    html: '<span class="split-ic" aria-hidden="true"><sup>1</sup>⁄<sub>2</sub></span>',
+    onClick: () => {
+      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+      const on = !splitSw.classList.contains('on');
+      splitSw.classList.toggle('on', on);
+      toast(t(on ? 'split_on' : 'split_off'));
+      setTimeout(() => store.setSetting('histSplit', on), 180);
+    },
+  });
+  const splitBox = el('.hist-fav-box', {}, [splitSw]);
   if (hasSwitch) {
     const sw = el('button.hist-cur-switch', {
       type: 'button', role: 'switch', 'aria-checked': useCur ? 'true' : 'false',
@@ -2028,7 +2045,7 @@ export function renderHome(root) {
       el('span.mini-hist-title', { text: t('history') }),
       el('span.mini-hist-month', { text: monthLbl }),
     ]),
-    el('.hist-head-right', {}, [favBox, totalBox]),
+    el('.hist-head-right', {}, [splitBox, favBox, totalBox]),
   ]);
   histWrap.appendChild(head);
   pager.appendChild(histWrap);
@@ -2095,9 +2112,10 @@ function renderGroupedRows(container, items, base) {
 export function trxAmountNode(trx, opts = {}) {
   const base = store.baseCurrency();
   const sign = trx.type === 'income' ? 1 : -1;
-  // «Сплит»: сумма делится на число из комментария; ниже мелко — «1 000 ₽ ÷ 2».
+  // «Сплит»: сверху — исходная сумма как есть, ниже мелко (цветом) — в основной
+  // валюте с делением на число из комментария: «809 ₽ / 3 = 270 ₽».
   const div = opts.split ? store.splitDivisor(trx) : 1;
-  const baseVal = store.baseAmount(trx) / div;
+  const baseVal = store.baseAmount(trx);
   let mainVal, mainCur, subText = null;
   if (store.getState().settings.convertAll) {
     mainCur = store.currentCurrency();
@@ -2105,10 +2123,13 @@ export function trxAmountNode(trx, opts = {}) {
     if (mainCur !== base) subText = money(baseVal, base);
   } else {
     mainCur = trx.currency;
-    mainVal = (Number(trx.amount) || 0) / div;
+    mainVal = Number(trx.amount) || 0;
     if (trx.currency !== base) subText = money(baseVal, base);
   }
-  if (div > 1) subText = `${money(Number(trx.amount) || 0, trx.currency)} ÷ ${div}`;
+  if (div > 1) {
+    const part = money(Math.round(baseVal / div), base);
+    subText = mainCur === base ? `/ ${div} = ${part}` : `${money(Math.round(baseVal), base)} / ${div} = ${part}`;
+  }
   return el('.trx-amount' + (div > 1 ? '.split' : ''), {}, [
     el('.trx-amount-main', { class: trx.type, text: signedMoney(mainVal * sign, mainCur) }),
     subText ? el('.trx-amount-orig', { text: subText }) : null,
@@ -2129,7 +2150,7 @@ function renderRow(trx, base) {
       el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
       ...noteAndPending(trx),
     ]),
-    trxAmountNode(trx),
+    trxAmountNode(trx, { split: !!store.getState().settings.histSplit }),
   ]);
   return wrapSwipeRow(content, trx);
 }

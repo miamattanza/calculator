@@ -1874,3 +1874,9 @@ button.avg-card:active { opacity: .85; }
 .search-summary-full { font-weight: 600; color: var(--accent); }
 /* Ручной курс в конвертере — пометка цветом. */
 .conv-rate-btn.manual { color: var(--accent); font-weight: 600; }
+/* «½» (Сплит) на главном — рядом со звездой, тот же размер. */
+.hist-split-switch .split-ic { display: inline-flex; align-items: center; font-size: 13px; font-weight: 800; line-height: 1; color: var(--text-3); letter-spacing: -.5px; }
+.hist-split-switch .split-ic sup { font-size: 11px; transform: translateY(-3px); }
+.hist-split-switch .split-ic sub { font-size: 11px; transform: translateY(3px); }
+.hist-split-switch.on { background: var(--accent); box-shadow: inset 0 2px 5px rgba(0,0,0,.18); }
+.hist-split-switch.on .split-ic { color: #fff; }
