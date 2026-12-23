@@ -758,10 +758,17 @@ const sym = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
 // Ввод курса вручную (запасной путь — когда онлайн-курсы недоступны).
 // Ручной курс на срок (долгое нажатие на валюту в конвертере): 1 день,
 // 1 неделя (по умолчанию) или 1 месяц. Сохраняется в manualRates.
-export function openManualRateDialog(code, onDone) {
+// ref — валюта, к которой задаётся курс (в конвертере — первая валюта пары):
+// «1 UZS = ? IDR». Внутри курс хранится к основной валюте. Если code — сама
+// основная валюта, ручной курс получает ref («1 RUB = ? IDR»).
+export function openManualRateDialog(code, onDone, ref = null) {
   const base = store.baseCurrency();
   let saved = false;
-  const known = store.rateToBase(code);
+  if (!ref || ref === code || !store.rateToBase(ref)) ref = code === base ? null : base;
+  if (!ref) return;
+  const target = code === base ? ref : code;           // чей курс меняем
+  const rc = store.rateToBase(code), rr = store.rateToBase(ref);
+  const known = rc && rr ? rc / rr : null;              // 1 code = known ref
   const input = el('input.select', { type: 'text', inputmode: 'decimal', placeholder: '0', value: known ? String(preciseRate(known)) : '' });
   const err = el('.form-error');
   let days = 7;
@@ -769,31 +776,34 @@ export function openManualRateDialog(code, onDone) {
     { value: 1, label: t('term_day') }, { value: 7, label: t('term_week') }, { value: 30, label: t('term_month') },
   ], days, (v) => { days = v; });
   const saveBtn = el('button.btn-primary', { type: 'button', text: t('save') });
-  const man = store.manualRate(code);
+  const man = store.manualRate(target);
   const resetBtn = man ? el('button.tg-old', { type: 'button', text: t('rate_manual_reset') }) : null;
   const body = el('.form', {}, [
-    el('.rate-dialog-q', { text: `1 ${code} = ? ${base}` }),
+    el('.rate-dialog-q', { text: `1 ${code} = ? ${ref}` }),
     input,
     el('.group-caption', { text: t('rate_term') }),
     term,
     el('.setting-hint', { text: t('rate_manual_hint') }),
     err, saveBtn, resetBtn,
   ]);
-  const modal = sheet(t('rate_manual_title', { code }), body, { onClose: () => { if (!saved && onDone) onDone(false); } });
+  const modal = sheet(t('rate_manual_title', { code: target }), body, { onClose: () => { if (!saved && onDone) onDone(false); } });
   input.addEventListener('input', () => { input.value = input.value.replace(/[^\d.,]/g, ''); });
   saveBtn.addEventListener('click', async () => {
     const v = parseFloat((input.value || '').replace(',', '.'));
     if (!(v > 0)) { err.textContent = t('invalid_amount'); return; }
     const until = new Date(); until.setDate(until.getDate() + days); until.setHours(23, 59, 59, 0);
+    // Курс к основной: 1 code = v ref → code→base = v·(ref→base); для основной
+    // валюты (1 base = v ref) — ref→base = 1/v.
+    const toBase = code === base ? 1 / v : v * store.rateToBase(ref);
     const next = { ...(store.getState().settings.manualRates || {}) };
-    next[code] = { rate: preciseRate(v), until: until.getTime() };
+    next[target] = { rate: preciseRate(toBase), until: until.getTime() };
     await store.setSetting('manualRates', next);
-    toast(t('rate_manual_saved', { code, date: formatDate(dateISO(until), { day: 'numeric', month: 'long' }) }));
+    toast(t('rate_manual_saved', { code: target, date: formatDate(dateISO(until), { day: 'numeric', month: 'long' }) }));
     saved = true; modal.close(); if (onDone) onDone(true);
   });
   if (resetBtn) resetBtn.addEventListener('click', async () => {
     const next = { ...(store.getState().settings.manualRates || {}) };
-    delete next[code];
+    delete next[target];
     await store.setSetting('manualRates', next);
     saved = true; modal.close(); if (onDone) onDone(true);
   });
@@ -909,12 +919,24 @@ export function openConverter(opts = {}) {
     const rows = uniq([base, ...getList()]).filter((c) => c !== from);
     for (const c of rows) {
       const r = rateFor(c);
-      const man = c !== base ? store.manualRate(c) : null;
+      // Курс строки — к первой валюте пары («1 UZS = 1,5 Rp»); если она основная —
+      // к основной, как раньше. У строки основной валюты при другой первой — её курс.
+      const rf = rateFor(from);
+      const refCur = rf ? from : base;
+      const rel = r != null && rf ? r / (refCur === from ? rf : 1) : r;
+      const man = store.manualRate(c === base ? from : c);
       const manTxt = man ? ' · ' + t('rate_manual_until', { date: formatDate(dateISO(new Date(man.until)), { day: 'numeric', month: 'short' }) }) : '';
       const rateBtn = el('button.conv-rate-btn' + (man ? '.manual' : ''), {
         type: 'button',
-        text: c === base ? (CURRENCIES[c].name || '') : (r == null ? t('set_rate') : `1 ${c} = ${fmtNum(r)} ${sym(base)}${manTxt}`),
-        onClick: (e) => { e.stopPropagation(); if (c !== base) openRateDialog(c, (ok) => { if (ok) redraw(); }); },
+        text: (c === base && refCur === base) ? (CURRENCIES[c].name || '')
+          : (rel == null ? t('set_rate') : `1 ${c} = ${fmtNum(rel)} ${sym(refCur)}${manTxt}`),
+        onClick: (e) => {
+          e.stopPropagation();
+          if (c === base && from === base) return;
+          // Курса нет — задать постоянный; есть — ручной на срок к первой валюте.
+          if (c !== base && r == null) openRateDialog(c, (ok) => { if (ok) redraw(); });
+          else openManualRateDialog(c, (ok) => { if (ok) redraw(); }, from);
+        },
       });
       const content = el('.conv-row', { dataset: { cur: c } }, [
         el('span.conv-flag', { text: currencyFlag(c) }),
@@ -925,12 +947,12 @@ export function openConverter(opts = {}) {
       let holdT = null, held = false, sx = 0, sy = 0;
       const cancelHold = () => { clearTimeout(holdT); holdT = null; };
       content.addEventListener('pointerdown', (e) => {
-        if (c === base) return;
+        if (c === base && from === base) return;
         held = false; sx = e.clientX; sy = e.clientY;
         holdT = setTimeout(() => {
           held = true; holdT = null;
           if (navigator.vibrate) { try { navigator.vibrate(12); } catch (er) {} }
-          openManualRateDialog(c, (ok) => { if (ok) redraw(); });
+          openManualRateDialog(c, (ok) => { if (ok) redraw(); }, from);
         }, 550);
       });
       content.addEventListener('pointermove', (e) => { if (holdT && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancelHold(); });
