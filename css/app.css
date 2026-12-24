@@ -456,7 +456,14 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 .hist-total-sum { display: grid; justify-items: end; font-size: 15px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Обе суммы в одной ячейке: блок по ширине длинной, видна только выбранная. */
 .hts-v { grid-area: 1 / 1; }
-.hist-total-box.has-switch.on .hts-v.base, .hist-total-box.has-switch:not(.on) .hts-v.cur { visibility: hidden; }
+/* С переключателем — «пружинный барабан»: основная сумма над текущей. Бегунок
+   вниз — текущая выезжает сверху вниз (основная уходит вниз); бегунок вверх —
+   основная выезжает снизу вверх. Окошко барабана — строка суммы. */
+.hist-total-box.has-switch .hist-total-sum { clip-path: inset(-4px -3px); }
+.hist-total-box.has-switch .hts-v:not(.hts-ghost) { transition: transform .5s cubic-bezier(.34,1.56,.64,1), opacity .3s ease; will-change: transform; }
+.hist-total-box.has-switch:not(.on) .hts-v.cur { transform: translateY(-110%) scaleY(.7); opacity: 0; }
+.hist-total-box.has-switch.on .hts-v.base { transform: translateY(110%) scaleY(.7); opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .hist-total-box.has-switch .hts-v:not(.hts-ghost) { transition: none; } }
 .hist-total-top { display: flex; align-items: center; gap: 7px; }
 /* Справа от «История»: два отдельных окошка — «избранное» и итог месяца. */
 .hist-head-right { display: flex; align-items: stretch; gap: 8px; flex-shrink: 0; }
@@ -1546,7 +1553,7 @@ body.modal-open { overflow: hidden; }
 .fold-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-height: 32px;
   position: sticky; top: calc(var(--sh, 68px) - 8px); z-index: 4; margin: 10px -20px -4px; padding: 4px 20px 6px;
   background: var(--bg-elev); transition: box-shadow .2s; }
-.fold-fav-wrap { display: flex; align-items: center; gap: 6px; flex: none; }
+.fold-fav-wrap { display: flex; align-items: center; gap: 8px; flex: none; }
 .fold-fav { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .fold-fav-icon { flex: none; width: 17px; height: 17px; display: flex; }
 .fold-fav-icon svg { width: 100%; height: 100%; }
@@ -1863,15 +1870,6 @@ button.avg-card:active { opacity: .85; }
 .tg-move { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 8%, var(--fill)); }
 .tg-move-t { font-size: 14px; line-height: 1.4; color: var(--text-2); }
 .tg-move .tg-remind { margin-top: 8px; }
-/* История: звезда «без избранного» и «Сплит». */
-.fav-btn svg { width: 18px; height: 18px; }
-.fav-btn .fav-slash { stroke: transparent; transition: stroke .2s; }
-.fav-btn.on { background: color-mix(in srgb, var(--red) 14%, var(--fill)); }
-.fav-btn.on .fav-slash { stroke: var(--red); }
-.fav-btn.on svg path:first-of-type { opacity: .55; }
-.split-btn .split-ic { display: inline-flex; align-items: center; font-size: 13px; font-weight: 800; line-height: 1; letter-spacing: -.5px; }
-.split-btn .split-ic sup { font-size: 11px; transform: translateY(-3px); }
-.split-btn .split-ic sub { font-size: 11px; transform: translateY(3px); }
 .trx-amount.split .trx-amount-orig { color: var(--accent); }
 .search-summary-full { font-weight: 600; color: var(--accent); }
 /* Ручной курс в конвертере — пометка цветом. */

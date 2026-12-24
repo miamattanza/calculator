@@ -6,7 +6,7 @@ import { t } from '../i18n.js';
 import { el, clear, sheet, field, rowCols, catIcon, toast } from '../dom.js';
 import { money, signedMoney, CURRENCIES, dateISO, daysBetween } from '../format.js';
 import { daysWord } from './forecast.js';
-import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, noteAndPending, pendingClass, FOLD_CHEVRON } from './transactions.js';
+import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, noteAndPending, pendingClass, FOLD_CHEVRON, favSwitch, splitSwitch, historyRow } from './transactions.js';
 
 export function openSearch(initial = {}) {
   const base = store.baseCurrency();
@@ -124,10 +124,7 @@ export function openSearch(initial = {}) {
   f.noFav = !!store.getState().settings.histNoFav;
   const saveNoFav = () => { if (!!store.getState().settings.histNoFav !== f.noFav) store.setSetting('histNoFav', f.noFav); };
   const setNoFav = (v) => { f.noFav = !!v; syncFavInputs(); run(); saveNoFav(); };
-  const syncFavInputs = () => {
-    favBtn.classList.toggle('on', !!f.noFav);
-    favBtn.setAttribute('aria-pressed', f.noFav ? 'true' : 'false');
-  };
+  const syncFavInputs = () => favCtl.set(f.noFav);
   // «Сплит»: суммы операций с числом в комментарии («/2», «2», «3»…) делятся на
   // это число — в строках, итогах дней и общем итоге. Настройка histSplit.
   f.split = !!store.getState().settings.histSplit;
@@ -179,28 +176,15 @@ export function openSearch(initial = {}) {
     clearTimeout(barsBtn._t);
     barsBtn._t = setTimeout(() => store.setSetting('histDayBars', on), 450);
   });
-  // Избранное: кнопка-звезда без подписи. Нажата — звезда перечёркнута
-  // («без избранного»: избранные не входят в суммы), при нажатии — подсказка.
-  const favBtn = el('button.day-bars-btn.fav-btn', { type: 'button', 'aria-label': t('fav_exclude'), title: t('fav_exclude'), html:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="favStarH" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarH)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/><path class="fav-slash" d="M4 20 L20 4" stroke-width="2.6" stroke-linecap="round"/></svg>' });
-  favBtn.addEventListener('click', () => {
-    if (navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
-    setNoFav(!f.noFav);
-    toast(t(f.noFav ? 'fav_excl_on' : 'fav_excl_off'));
+  // Кнопки «⭐» и «½» — те же, что на главном экране (вид и поведение общие).
+  const favCtl = favSwitch('favStarH', f.noFav, (on) => { f.noFav = on; run(); saveNoFav(); });
+  const favBtn = favCtl.box;
+  const splitCtl = splitSwitch(f.split, (on) => {
+    f.split = on; run();
+    clearTimeout(splitCtl._t);
+    splitCtl._t = setTimeout(() => store.setSetting('histSplit', f.split), 400);
   });
-  // Круглая кнопка «½» (как соседние); при нажатии — подсказка, что она делает.
-  const splitBtn = el('button.day-bars-btn.split-btn', { type: 'button', 'aria-label': t('split_btn'), title: t('split_btn') }, [
-    el('span.split-ic', { 'aria-hidden': 'true', html: '<sup>1</sup>⁄<sub>2</sub>' }),
-  ]);
-  const syncSplit = () => { splitBtn.classList.toggle('on', f.split); splitBtn.setAttribute('aria-pressed', f.split ? 'true' : 'false'); };
-  splitBtn.addEventListener('click', () => {
-    if (navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
-    f.split = !f.split; syncSplit(); run();
-    toast(t(f.split ? 'split_on' : 'split_off'));
-    clearTimeout(splitBtn._t);
-    splitBtn._t = setTimeout(() => store.setSetting('histSplit', f.split), 400);
-  });
-  syncSplit();
+  const splitBtn = splitCtl.box;
   syncFavInputs();
   const foldBar = el('.fold-bar', {}, [
     el('.fold-fav-wrap', {}, [favBtn, splitBtn]),
@@ -395,20 +379,8 @@ export function openSearch(initial = {}) {
     if (w) results.style.setProperty('--sumw', w + 'px');
   }
 
-  function row(trx) {
-    const cat = store.categoryById(trx.categoryId);
-    const row = el('.trx-row' + pendingClass(trx), {}, [
-      catIcon(cat, 'trx-icon'),
-      el('.trx-main', {}, [
-        el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
-        ...noteAndPending(trx),
-      ]),
-      trxAmountNode(trx, { split: f.split }),
-    ]);
-    const wrap = wrapSwipeRow(row, trx);
-    wrap.classList.toggle('fav-excluded', !!(f.noFav && trx.fav));
-    return wrap;
-  }
+  // Строка — та же, что на главном (архивная пометка, звёздочка, сплит).
+  const row = (trx) => historyRow(trx, { split: f.split, noFav: f.noFav });
 
   run({ initial: true, delay: 450 });
   // Список обновляется сразу после любого изменения данных (правка суммы,

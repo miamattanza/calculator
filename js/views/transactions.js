@@ -1991,40 +1991,21 @@ export function renderHome(root) {
   // Кнопка-звезда «Не учитывать избранное» (дубль переключателя над историей).
   // Нажата — звезда горит, кнопка «вдавлена»; отжата — звезда бледная, кнопка
   // приподнята тенью.
-  const favSw = el('button.hist-fav-switch', {
-    type: 'button', role: 'switch', 'aria-checked': noFav ? 'true' : 'false', 'aria-label': t('fav_exclude'), title: t('fav_exclude'),
-    html: '<svg class="hfs-star" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="favStarM" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#favStarM)" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>',
-    onClick: () => {
-      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
-      const on = !favBox.classList.contains('nofav');
-      favBox.classList.toggle('nofav', on);
-      // Избранные строки мини-истории сразу становятся полупрозрачными.
-      for (const w of histWrap.querySelectorAll('.swipe-wrap')) {
-        if (w.querySelector('.trx-icon-wrap.is-fav')) w.classList.toggle('fav-excluded', on);
-      }
-      favSw.setAttribute('aria-checked', on ? 'true' : 'false');
-      // Сумма меняется сразу, настройка сохраняется после анимации.
-      monthTx = on ? monthAll.filter((x) => !x.fav) : monthAll;
-      sumBase.textContent = sumText(base);
-      if (sumCur) sumCur.textContent = sumText(curCur);
-      clearTimeout(totalBox._f);
-      totalBox._f = setTimeout(() => store.setSetting('histNoFav', on), 260);
-    },
+  const favCtl = favSwitch('favStarM', noFav, (on) => {
+    // Избранные строки мини-истории сразу становятся полупрозрачными.
+    for (const w of histWrap.querySelectorAll('.swipe-wrap')) {
+      if (w.querySelector('.trx-icon-wrap.is-fav')) w.classList.toggle('fav-excluded', on);
+    }
+    // Сумма меняется сразу, настройка сохраняется после анимации.
+    monthTx = on ? monthAll.filter((x) => !x.fav) : monthAll;
+    sumBase.textContent = sumText(base);
+    if (sumCur) sumCur.textContent = sumText(curCur);
+    clearTimeout(totalBox._f);
+    totalBox._f = setTimeout(() => store.setSetting('histNoFav', on), 260);
   });
-  const favBox = el('.hist-fav-box' + (noFav ? '.nofav' : ''), {}, [favSw]);
+  const favBox = favCtl.box;
   // Кнопка «½» — «Сплит», как в полной истории (общая настройка histSplit).
-  const splitSw = el('button.hist-fav-switch.hist-split-switch' + (splitOn ? '.on' : ''), {
-    type: 'button', role: 'switch', 'aria-checked': splitOn ? 'true' : 'false', 'aria-label': t('split_btn'), title: t('split_btn'),
-    html: '<span class="split-ic" aria-hidden="true"><sup>1</sup>⁄<sub>2</sub></span>',
-    onClick: () => {
-      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
-      const on = !splitSw.classList.contains('on');
-      splitSw.classList.toggle('on', on);
-      toast(t(on ? 'split_on' : 'split_off'));
-      setTimeout(() => store.setSetting('histSplit', on), 180);
-    },
-  });
-  const splitBox = el('.hist-fav-box', {}, [splitSw]);
+  const splitBox = splitSwitch(splitOn, (on) => { setTimeout(() => store.setSetting('histSplit', on), 180); }).box;
   if (hasSwitch) {
     const sw = el('button.hist-cur-switch', {
       type: 'button', role: 'switch', 'aria-checked': useCur ? 'true' : 'false',
@@ -2148,7 +2129,43 @@ export function trxAmountNode(trx, opts = {}) {
   ]);
 }
 
-function renderRow(trx, base) {
+// Кнопки истории «⭐ без избранного» и «½ сплит» — одни и те же на главном
+// экране и в развёрнутой истории (вид, нажатие, подсказка). onToggle(on)
+// вызывается после переключения; set(on) — выставить состояние без события.
+export function favSwitch(gradId, on, onToggle) {
+  const box = el('.hist-fav-box' + (on ? '.nofav' : ''));
+  const sw = el('button.hist-fav-switch', {
+    type: 'button', role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-label': t('fav_exclude'), title: t('fav_exclude'),
+    html: `<svg class="hfs-star" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB300"/></linearGradient></defs><path d="M12.00 1.90 L14.47 9.50 L22.46 9.50 L16.00 14.20 L18.47 21.80 L12.00 17.10 L5.53 21.80 L8.00 14.20 L1.54 9.50 L9.53 9.50Z" fill="url(#${gradId})" stroke="#D08A00" stroke-width="1" stroke-linejoin="round"/></svg>`,
+    onClick: () => {
+      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+      const v = !box.classList.contains('nofav');
+      set(v);
+      onToggle(v);
+    },
+  });
+  const set = (v) => { box.classList.toggle('nofav', !!v); sw.setAttribute('aria-checked', v ? 'true' : 'false'); };
+  box.appendChild(sw);
+  return { box, set };
+}
+export function splitSwitch(on, onToggle) {
+  const sw = el('button.hist-fav-switch.hist-split-switch' + (on ? '.on' : ''), {
+    type: 'button', role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-label': t('split_btn'), title: t('split_btn'),
+    html: '<span class="split-ic" aria-hidden="true"><sup>1</sup>⁄<sub>2</sub></span>',
+    onClick: () => {
+      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+      const v = !sw.classList.contains('on');
+      set(v);
+      toast(t(v ? 'split_on' : 'split_off'));
+      onToggle(v);
+    },
+  });
+  const set = (v) => { sw.classList.toggle('on', !!v); sw.setAttribute('aria-checked', v ? 'true' : 'false'); };
+  return { box: el('.hist-fav-box', {}, [sw]), set };
+}
+
+// Строка истории — одна и та же на главном и в развёрнутой истории.
+export function historyRow(trx, opts = {}) {
   const cat = store.categoryById(trx.categoryId);
   // Архивная категория (удалена из меню, но история сохранена) — иконка и имя
   // остаются, с маленькой оранжевой точкой-пометкой на углу иконки.
@@ -2162,10 +2179,13 @@ function renderRow(trx, base) {
       el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
       ...noteAndPending(trx),
     ]),
-    trxAmountNode(trx, { split: !!store.getState().settings.histSplit }),
+    trxAmountNode(trx, { split: opts.split != null ? opts.split : !!store.getState().settings.histSplit }),
   ]);
-  return wrapSwipeRow(content, trx);
+  const wrap = wrapSwipeRow(content, trx);
+  if (opts.noFav != null) wrap.classList.toggle('fav-excluded', !!(opts.noFav && trx.fav));
+  return wrap;
 }
+function renderRow(trx) { return historyRow(trx); }
 
 // Звёздочка «Избранное»: правильная пятиконечная (r/R = 0.382), мягкий жёлтый
 // градиент, тонкий золотой контур; небольшая тень — в CSS.
