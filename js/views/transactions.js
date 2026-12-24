@@ -1612,6 +1612,8 @@ export function renderHome(root) {
       chip.style.transition = 'transform .2s ease';
       chip.style.transform = 'scale(1.12)';
       enterReorder();
+      // Как будто сумма набрана: клавиши 1–3 переворачиваются в «повтор».
+      keypad.classList.add('rec-drop');
     },
     // Сдвиг плитки от её ячейки (px). Тур подводит плитку вплотную ПОД клавишу
     // (не накрывая её, чтобы корзину/карандаш было видно), поэтому «цель
@@ -1625,6 +1627,15 @@ export function renderHome(root) {
       const cr = chip.getBoundingClientRect();
       zeroKey.classList.toggle('trash-over', heatOf(zeroKey, cr) >= 1);
       delKey.classList.toggle('edit-over', heatOf(delKey, cr) >= 1);
+      // Клавиша 1/2/3 под плиткой (касание; из нескольких — ближайшая по x).
+      const ccx = cr.left + cr.width / 2;
+      let best = null, bd = Infinity;
+      for (const k of recKeys) {
+        if (heatOf(k, cr) < 1) continue;
+        const r = k.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - ccx);
+        if (d < bd) { bd = d; best = k; }
+      }
+      recKeys.forEach((k) => k.classList.toggle('rec-over', k === best));
     },
     reset() {
       if (demoChip) { demoChip.classList.remove('dragging'); demoChip.style.transition = ''; demoChip.style.transform = ''; demoChip = null; }

@@ -189,6 +189,7 @@ function runTour() {
     if (drum && drum.__swipeDemo) drum.__swipeDemo.reset();
     const vp = document.querySelector('.cat-viewport');
     if (vp && vp.__reorderDemo) vp.__reorderDemo.reset();
+    pop.classList.remove('ghost'); svg.classList.remove('ghost');
     tapEffect(null, false);
   };
   // Эффект демо-нажатия: звёздочка у иконки строки / звезда «без избранного»
@@ -230,7 +231,7 @@ function runTour() {
     const press = (n, cb) => {
       if (n) { swipeDot.textContent = String(n); swipeDot.classList.add('num'); }
       swipeDot.classList.remove('press'); void swipeDot.offsetWidth; swipeDot.classList.add('press');
-      w(n ? 260 : 170, () => { swipeDot.classList.remove('press'); w(n ? 160 : 120, cb); });
+      w(n ? 182 : 170, () => { swipeDot.classList.remove('press'); w(n ? 112 : 120, cb); });
     };
     const clearNum = () => { swipeDot.textContent = ''; swipeDot.classList.remove('num'); };
     const cycle = () => {
@@ -371,6 +372,11 @@ function runTour() {
     };
     const trash = centerOf('.key-zero'), pen = centerOf('.key-del');
     if (!trash || !pen) return;
+    // Клавиши 1/2/3 (повтор): плитка касается их снизу.
+    const rec = ['day', 'week', 'month'].map((p) => {
+      const c = centerOf(`.entry-keypad .key-rec[data-rec="${p}"]`);
+      return c && { x: c.x, y: c.y - 24 };              // заходим на клавишу заметнее
+    });
     swipeArrowLine.style.display = 'none';
     swipeHint.style.display = ''; swipeDot.classList.remove('fade', 'press');
     let pos = { x: 0, y: 0 };
@@ -388,16 +394,25 @@ function runTour() {
       demoRaf = requestAnimationFrame(frame);
     };
     const wait = (ms, fn) => { demoTimer = setTimeout(fn, ms); };
-    // Сценарий: нажатие → режим → к корзине → к карандашу → обратно → выход.
+    // Сценарий: нажатие → режим → к корзине → к карандашу → к 1, 2, 3
+    // (регулярный платёж) → обратно → выход.
+    // Клавиши 1/2/3 прячутся под окном подсказки — на это время окно и стрелка
+    // становятся почти прозрачными, затем возвращаются.
+    const ghost = (on) => { pop.classList.toggle('ghost', on); svg.classList.toggle('ghost', on); };
+    const home = () => { ghost(false); glide({ x: 0, y: 0 }, 520, () => {
+      api.reset();
+      swipeDot.classList.remove('press'); swipeDot.classList.add('fade');
+      wait(1100, () => { if (active && curStep && curStep.reorderDemo) playReorder(); });
+    }); };
+    const toRec = (i) => {
+      if (i >= rec.length || !rec[i]) { wait(300, home); return; }
+      if (!i) ghost(true);
+      glide(rec[i], i ? 420 : 700, () => wait(i === rec.length - 1 ? 900 : 650, () => toRec(i + 1)));
+    };
     requestAnimationFrame(() => swipeDot.classList.add('press'));
     wait(650, () => {
       api.enter(chip);
-      wait(1100, () => glide(trash, 800, () => wait(900, () => glide(pen, 650, () => wait(1000, () =>
-        glide({ x: 0, y: 0 }, 480, () => {
-          api.reset();
-          swipeDot.classList.remove('press'); swipeDot.classList.add('fade');
-          wait(1100, () => { if (active && curStep && curStep.reorderDemo) playReorder(); });
-        }))))));
+      wait(1100, () => glide(trash, 800, () => wait(900, () => glide(pen, 650, () => wait(1000, () => toRec(0))))));
     });
   };
 

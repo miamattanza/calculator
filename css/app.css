@@ -244,6 +244,8 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 @keyframes tour-press { from { transform: scale(1); opacity: .9; } to { transform: scale(2.2); opacity: 0; } }
 /* Окно подсказки: ширина/высота фиксируются из JS (одинаковы в пределах зоны),
    позиция и размер меняются только при переезде между зонами (JS-tween). */
+.tour-pop.ghost, .tour-arrow.ghost { opacity: 0; }
+.tour-pop, .tour-arrow { transition: opacity .3s ease; }
 .tour-pop { position: fixed; display: flex; flex-direction: column; background: var(--bg-elev); border-radius: 16px; padding: 14px 18px 16px; box-shadow: 0 8px 30px rgba(0,0,0,0.35); box-sizing: border-box; overflow: hidden; }
 .tour-title { font-size: 17px; font-weight: 700; margin-bottom: 6px; color: var(--text); }
 .tour-desc { font-size: 14px; line-height: 1.45; color: var(--text-2); }
