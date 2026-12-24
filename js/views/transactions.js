@@ -2045,7 +2045,8 @@ export function renderHome(root) {
       el('span.mini-hist-title', { text: t('history') }),
       el('span.mini-hist-month', { text: monthLbl }),
     ]),
-    el('.hist-head-right', {}, [splitBox, favBox, totalBox]),
+    // Порядок как в полной истории: ⭐, затем ½.
+    el('.hist-head-right', {}, [favBox, splitBox, totalBox]),
   ]);
   histWrap.appendChild(head);
   pager.appendChild(histWrap);

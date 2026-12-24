@@ -41,6 +41,12 @@ const STEPS = [
   { key: 'history',  target: '.mini-hist .swipe-wrap', shape: 'rect',   zone: 'hist' },
   // И для строки истории — свайп влево (Удалить) и вправо (Комментарий).
   { key: 'swipehist', target: '.mini-hist .swipe-wrap', shape: 'rect',  zone: 'hist', swipeDemo: true, rowSwipe: true },
+  // Двойной тап по строке — в избранное: «палец» дважды нажимает, у иконки
+  // появляется звёздочка (и исчезает). Затем — звезда и «½» над историей:
+  // нажатие показывает, как кнопка включается.
+  { key: 'favtap',   target: '.mini-hist .swipe-wrap', shape: 'rect',  zone: 'hist', tapDemo: 'double' },
+  { key: 'favsw',    target: '.mini-hist-head .hist-fav-switch:not(.hist-split-switch)', shape: 'circle', zone: 'hist', tapDemo: 'single' },
+  { key: 'split',    target: '.mini-hist-head .hist-split-switch', shape: 'circle', zone: 'hist', tapDemo: 'single' },
   // «Вся история» остаётся в зоне hist: окно объяснения не переезжает вниз —
   // просто удлиняется стрелка к кнопке «Развернуть историю».
   { key: 'expand',   target: '.mini-more',             shape: 'rect',   zone: 'hist', tight: true, pad: { x: 16, y: 9 } },
@@ -181,6 +187,51 @@ function runTour() {
     if (drum && drum.__swipeDemo) drum.__swipeDemo.reset();
     const vp = document.querySelector('.cat-viewport');
     if (vp && vp.__reorderDemo) vp.__reorderDemo.reset();
+    tapEffect(null, false);
+  };
+  // Эффект демо-нажатия: звёздочка у иконки строки / звезда «без избранного»
+  // / «½» включены, пока идёт показ; затем всё возвращается как было.
+  let tapOrig = null;
+  const tapTarget = (key) => {
+    if (key === 'favtap') { const w = document.querySelector('.mini-hist .swipe-wrap .trx-icon-wrap'); return w && { node: w, cls: 'is-fav' }; }
+    if (key === 'favsw') { const b = document.querySelector('.mini-hist-head .hist-fav-switch:not(.hist-split-switch)'); return b && b.parentElement && { node: b.parentElement, cls: 'nofav' }; }
+    if (key === 'split') { const b = document.querySelector('.mini-hist-head .hist-split-switch'); return b && { node: b, cls: 'on' }; }
+    return null;
+  };
+  function tapEffect(key, on) {
+    if (!on) { if (tapOrig) { tapOrig.node.classList.toggle(tapOrig.cls, tapOrig.was); tapOrig = null; } return; }
+    const tgt = tapTarget(key);
+    if (!tgt) return;
+    if (!tapOrig) tapOrig = { ...tgt, was: tgt.node.classList.contains(tgt.cls) };
+    tgt.node.classList.toggle(tgt.cls, !tapOrig.was);
+  }
+  // Показ нажатия: «палец» на элементе — одно или два быстрых нажатия, эффект
+  // держится ~1.5 с, затем откат и повтор.
+  const playTap = () => {
+    if (!active || !curStep || !curStep.tapDemo || !ringApplied) return;
+    const key = curStep.key, frac = curStep.tapDemo === 'double' ? 0.62 : 0.5, sel = curStep.target;
+    // Позиция — по самому элементу в момент нажатия (рамка могла ещё ехать).
+    const placeDot = () => {
+      const n = document.querySelector(sel);
+      const r = n ? n.getBoundingClientRect() : null;
+      if (!r || !r.width) return;
+      // Маленькую кнопку «палец» не закрывает: касается её нижнего правого края.
+      const fy = curStep.tapDemo === 'double' ? 0.5 : 0.92;
+      const fx = curStep.tapDemo === 'double' ? frac : 0.9;
+      swipeDot.style.left = (r.left + r.width * fx) + 'px'; swipeDot.style.top = (r.top + r.height * fy) + 'px';
+    };
+    const w = (ms, fn) => { demoTimer = setTimeout(() => { if (active && curStep && curStep.key === key) fn(); }, ms); };
+    swipeHint.style.display = ''; swipeArrowLine.style.display = 'none';
+    swipeDot.classList.remove('fade', 'press');
+    swipeDot.classList.add('fade');
+    const press = (cb) => { swipeDot.classList.remove('press'); void swipeDot.offsetWidth; swipeDot.classList.add('press'); w(170, () => { swipeDot.classList.remove('press'); w(120, cb); }); };
+    const cycle = () => {
+      placeDot();
+      swipeDot.classList.remove('fade');
+      const after = () => { tapEffect(key, true); w(1600, () => { tapEffect(null, false); swipeDot.classList.add('fade'); w(900, cycle); }); };
+      press(() => (curStep.tapDemo === 'double' ? press(after) : after()));
+    };
+    w(450, cycle);
   };
   const stopDemo = () => {
     cancelAnimationFrame(demoRaf); clearTimeout(demoTimer); demoRaf = 0; demoTimer = 0;
@@ -343,6 +394,7 @@ function runTour() {
   const startDemo = () => {
     stopDemo();
     if (curStep && curStep.reorderDemo) { demoTimer = setTimeout(playReorder, 500); return; }
+    if (curStep && curStep.tapDemo) { playTap(); return; }
     if (!curStep || !curStep.swipeDemo) return;
     const dirs = curStep.demoDirs || [-1, 1];   // влево, затем вправо
     let i = 0;
@@ -434,7 +486,7 @@ function runTour() {
     if (!ringApplied || !popApplied) return;
     // На шагах-демо свайпа стрелку-указатель ТОЖЕ рисуем (короткий заход к центру
     // грани окна показа) — вместе с анимацией жеста; поэтому swipeHint не трогаем.
-    if (!(curStep && (curStep.swipeDemo || curStep.reorderDemo))) swipeHint.style.display = 'none';
+    if (!(curStep && (curStep.swipeDemo || curStep.reorderDemo || curStep.tapDemo))) swipeHint.style.display = 'none';
     const rr = ringApplied, pr = popApplied;
     const rcx = rr.l + rr.w / 2, rcy = rr.t + rr.h / 2;
     const pcy = pr.t + pr.h / 2;
