@@ -35,7 +35,9 @@ const STEPS = [
   { key: 'addcat',   onScreenOf: '.cat-add',           shape: 'rect',   zone: 'cats' },
   // Долгое нажатие на плитку: «палец» зажимает её → «0» переворачивается в
   // корзину, «⌫» — в карандаш; плитка подносится к корзине, затем к карандашу.
-  { key: 'reorder',  onScreenOf: '.cat-page .cat-chip[data-cat-id]', shape: 'rect', zone: 'cats', reorderDemo: true },
+  // Своя зона: окно — сразу под верхним рядом плиток, чтобы клавиатура (корзина,
+  // карандаш, 1/2/3) оставалась открытой во время показа.
+  { key: 'reorder',  onScreenOf: '.cat-page .cat-chip[data-cat-id]', shape: 'rect', zone: 'reorder', reorderDemo: true },
   // Свайп категорий: двигаем .cat-track — реально «выезжает» вторая страница.
   { key: 'swipecats', target: '.cat-pager',            shape: 'rect',   zone: 'cats', swipeDemo: true, moveSel: '.cat-track', demoDirs: [-1] },
   { key: 'history',  target: '.mini-hist .swipe-wrap', shape: 'rect',   zone: 'hist' },
@@ -55,10 +57,11 @@ const STEPS = [
 // Сторона подсказки для каждой зоны: 'below' — окно под элементом (стрелка вверх,
 // шкала-точки вверху окна); 'above' — окно над элементом (стрелка вниз, шкала
 // внизу окна). Начало стрелки всегда у активной точки на грани, обращённой к цели.
-const ZONE_SIDE = { top: 'below', entry: 'below', keys: 'below', swipe: 'below', cats: 'above', hist: 'above', expand: 'above' };
+const ZONE_SIDE = { top: 'below', entry: 'below', keys: 'below', swipe: 'below', cats: 'above', reorder: 'below', hist: 'above', expand: 'above' };
 
 const NS = 'http://www.w3.org/2000/svg';
 const GAP_R = 11, MIN_LEN = 66, EDGE = 6;
+const REORDER_GAP = GAP_R + EDGE + 6;   // окно шага «reorder» — сразу под рядом плиток
 
 let active = false;
 export function isOnboardingActive() { return active; }
@@ -398,7 +401,15 @@ function runTour() {
     // (регулярный платёж) → обратно → выход.
     // Клавиши 1/2/3 прячутся под окном подсказки — на это время окно и стрелка
     // становятся почти прозрачными, затем возвращаются.
-    const ghost = (on) => { pop.classList.toggle('ghost', on); svg.classList.toggle('ghost', on); };
+    // (Только если окно их действительно закрывает — на маленьких экранах.)
+    const covers = () => {
+      const pr = pop.getBoundingClientRect();
+      return [...document.querySelectorAll('.entry-keypad .key-rec')].some((k) => {
+        const r = k.getBoundingClientRect();
+        return r.bottom > pr.top && r.top < pr.bottom && r.right > pr.left && r.left < pr.right;
+      });
+    };
+    const ghost = (on) => { if (on && !covers()) return; pop.classList.toggle('ghost', on); svg.classList.toggle('ghost', on); };
     const home = () => { ghost(false); glide({ x: 0, y: 0 }, 520, () => {
       api.reset();
       swipeDot.classList.remove('press'); swipeDot.classList.add('fade');
@@ -498,6 +509,14 @@ function runTour() {
     if (side === 'below' && roomBelow < need && roomAbove >= need) side = 'above';
     if (side === 'above' && roomAbove < need && roomBelow >= need) side = 'below';
     let top = side === 'below' ? zr.bottom + GAP_R + EDGE + MIN_LEN : zr.top - GAP_R - EDGE - MIN_LEN - ph;
+    // «reorder»: окно прижато прямо под ряд плиток (короткая стрелка).
+    // Не помещается (маленький экран) — окно сверху, как у остальных плиток;
+    // тогда на время показа 1/2/3 оно прячется (см. playReorder).
+    if (zone === 'reorder') {
+      top = zr.bottom + REORDER_GAP;
+      if (top + ph > vh - m) { pop.classList.add('dots-bottom'); top = m; }
+      else pop.classList.remove('dots-bottom');
+    }
     top = Math.max(m, Math.min(top, vh - ph - m));
     return { left, top, width: pw, height: ph };
   };
@@ -539,6 +558,20 @@ function runTour() {
   // под окно + зазор для стрелки (для 'above' — двигаем зону ниже, для 'below' —
   // выше). Только для целей внутри прокручиваемого #content.
   const scrollForZone = (zone, side) => {
+    // «reorder»: ряд 1/2/3 целиком виден сразу под шапкой — плитка доезжает до него.
+    if (zone === 'reorder') {
+      if (!canScroll()) return null;
+      const k = document.querySelector('.entry-keypad .key-rec');
+      if (!k || !content.contains(k)) return null;
+      let ts = content.scrollTop + (k.getBoundingClientRect().top - content.getBoundingClientRect().top - 8);
+      ts = Math.max(0, Math.min(ts, content.scrollHeight - content.clientHeight));
+      // Окно под рядом плиток не влезет (маленький экран) — листаем в самый верх:
+      // плитки опускаются, и окно встаёт над ними (см. computeZonePop).
+      const zr = zoneRect('reorder');
+      const ph = zoneH || pop.offsetHeight;
+      if (zr && zr.bottom - (ts - content.scrollTop) + REORDER_GAP + ph > window.innerHeight - 12) ts = 0;
+      return ts;
+    }
     if (!canScroll() || !curStep.target) return null;    // unionOf/шапка — не скроллим
     const node = document.querySelector(curStep.target);
     if (!node || !content.contains(node)) return null;   // напр., шапка — не скроллим
