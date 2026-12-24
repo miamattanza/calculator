@@ -65,6 +65,8 @@ export function isOnboardingActive() { return active; }
 
 export function startOnboarding() {
   if (active) return;
+  // На время тура — демо-данные (ваши не показываются и не меняются).
+  store.enterDemo();
   document.dispatchEvent(new CustomEvent('go-section', { detail: 'home' }));
   setTimeout(runTour, 220);
 }
@@ -224,18 +226,26 @@ function runTour() {
     swipeHint.style.display = ''; swipeArrowLine.style.display = 'none';
     swipeDot.classList.remove('fade', 'press');
     swipeDot.classList.add('fade');
-    const press = (cb) => { swipeDot.classList.remove('press'); void swipeDot.offsetWidth; swipeDot.classList.add('press'); w(170, () => { swipeDot.classList.remove('press'); w(120, cb); }); };
+    // Двойной тап: в кружке «пальца» на долю секунды — «1», затем «2».
+    const press = (n, cb) => {
+      if (n) { swipeDot.textContent = String(n); swipeDot.classList.add('num'); }
+      swipeDot.classList.remove('press'); void swipeDot.offsetWidth; swipeDot.classList.add('press');
+      w(n ? 260 : 170, () => { swipeDot.classList.remove('press'); w(n ? 160 : 120, cb); });
+    };
+    const clearNum = () => { swipeDot.textContent = ''; swipeDot.classList.remove('num'); };
     const cycle = () => {
       placeDot();
+      clearNum();
       swipeDot.classList.remove('fade');
-      const after = () => { tapEffect(key, true); w(1600, () => { tapEffect(null, false); swipeDot.classList.add('fade'); w(900, cycle); }); };
-      press(() => (curStep.tapDemo === 'double' ? press(after) : after()));
+      const dbl = curStep.tapDemo === 'double';
+      const after = () => { if (dbl) w(250, clearNum); tapEffect(key, true); w(1600, () => { tapEffect(null, false); swipeDot.classList.add('fade'); w(900, cycle); }); };
+      press(dbl ? 1 : 0, () => (dbl ? press(2, after) : after()));
     };
     w(450, cycle);
   };
   const stopDemo = () => {
     cancelAnimationFrame(demoRaf); clearTimeout(demoTimer); demoRaf = 0; demoTimer = 0;
-    swipeHint.style.display = 'none'; swipeDot.classList.remove('fade', 'press');
+    swipeHint.style.display = 'none'; swipeDot.classList.remove('fade', 'press', 'num'); swipeDot.textContent = '';
     swipeArrowLine.style.display = '';
     swipeMoveEl = null; swipeRow = null; swipeOff = 0;
     resetMoved();
@@ -410,6 +420,7 @@ function runTour() {
     document.body.classList.remove('modal-open');
     window.removeEventListener('resize', onResize);
     window.removeEventListener('scroll', onScroll, true);
+    store.exitDemo();   // вернуть ваши данные (и запись в базу) до сохранения флага
     if (!store.getState().settings.onboarded) await store.setSetting('onboarded', true);
   };
   skip.addEventListener('click', finish);

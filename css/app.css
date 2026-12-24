@@ -1880,3 +1880,5 @@ button.avg-card:active { opacity: .85; }
 .hist-split-switch .split-ic sub { font-size: 11px; transform: translateY(3px); }
 .hist-split-switch.on { background: var(--accent); box-shadow: inset 0 2px 5px rgba(0,0,0,.18); }
 .hist-split-switch.on .split-ic { color: #fff; }
+/* Тур: цифры «1» и «2» в кружке «пальца» на двойном тапе. */
+.tour-swipe-dot.num { display: grid; place-items: center; color: #fff; font: 800 17px/1 -apple-system, system-ui, sans-serif; }

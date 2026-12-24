@@ -25,6 +25,58 @@ const listeners = new Set();
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function emit() { trendCache = null; for (const fn of listeners) fn(state); }
 
+// ---- Демо-данные для вводного тура -------------------------------------------
+// На время тура вместо ваших данных — примерные: стандартные категории (8-я
+// ячейка «+» свободна), несколько операций с правдоподобными суммами, свой
+// баланс. Всё только в памяти: запись в базу на это время отключена. После
+// тура возвращается всё как было.
+let demoSaved = null;
+export const isDemo = () => !!demoSaved;
+export function enterDemo() {
+  if (demoSaved) return;
+  demoSaved = {
+    transactions: state.transactions, categories: state.categories, planned: state.planned,
+    budgets: state.budgets, goals: state.goals, settings: state.settings,
+    put: db.put, bulkPut: db.bulkPut, remove: db.remove,
+  };
+  db.put = async (s, v) => v; db.bulkPut = async (s, v) => v; db.remove = async () => {};
+  const cats = DEFAULT_CATEGORIES.map((c) => makeCategory(c)).map((c) => {
+    const m = c.key && DEFAULT_TILE_MAP[c.key];
+    if (m && m.iconKey) c.iconKey = m.iconKey;
+    if (m && m.color) c.color = (PALETTE_V3_MAP && PALETTE_V3_MAP[String(m.color).toUpperCase()]) || m.color;
+    return c;
+  });
+  const base = state.settings.baseCurrency || 'RUB';
+  // Суммы — «в долларах», пересчитанные в основную валюту (правдоподобно для любой).
+  const usd = base === 'USD' ? 1 : (Number((state.settings.rates || {}).USD) || (base === 'RUB' ? 90 : 1));
+  const round = (v) => { const x = v * usd; const step = x >= 1000 ? 50 : x >= 100 ? 10 : 1; return Math.max(step, Math.round(x / step) * step); };
+  const exp = cats.filter((c) => c.type === 'expense');
+  const inc = cats.find((c) => c.type === 'income');
+  const byKey = (k) => exp.find((c) => c.key === k) || exp[0];
+  const rows = [
+    ['groceries', 23, 0, ''], ['cafe', 14, 0, ''], ['transport', 6, 1, ''], ['groceries', 41, 1, ''],
+    ['entertainment', 30, 2, '3'], ['health', 18, 3, ''], ['shopping', 55, 4, ''],
+  ];
+  const tx = rows.map(([k, a, ago, note]) => makeTransaction({ type: 'expense', amount: round(a), currency: base, rate: 1, categoryId: byKey(k).id, date: addDays(dateISO(), -ago), note }));
+  if (inc) tx.push(makeTransaction({ type: 'income', amount: round(1600), currency: base, rate: 1, categoryId: inc.id, date: addDays(dateISO(), -6), note: '' }));
+  state.transactions = tx;
+  state.categories = cats;
+  state.planned = []; state.budgets = []; state.goals = [];
+  state.settings = { ...state.settings, histNoFav: false, histSplit: false, recurring: [], together: null, togetherInvite: null, hidePlanned: false };
+  trendCache = null;
+  emit();
+}
+export function exitDemo() {
+  if (!demoSaved) return;
+  const d = demoSaved;
+  demoSaved = null;
+  db.put = d.put; db.bulkPut = d.bulkPut; db.remove = d.remove;
+  state.transactions = d.transactions; state.categories = d.categories; state.planned = d.planned;
+  state.budgets = d.budgets; state.goals = d.goals; state.settings = d.settings;
+  trendCache = null;
+  emit();
+}
+
 // ---- Инициализация -------------------------------------------------------
 
 export async function init() {
