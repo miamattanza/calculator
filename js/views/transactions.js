@@ -1251,7 +1251,11 @@ export function renderHome(root) {
   const dispOf = (digits) => {
     if (!digits) return '0';
     const [ip, fp] = digits.split('.');
-    const s = (parseInt(ip || '0', 10) || 0).toLocaleString(locale());
+    // Ведущие нули видны, пока число правят курсором («20 000» без двойки —
+    // «0 000»): форматируем с «1» впереди и убираем её вместе с разделителем.
+    const s = ip.length > 1 && ip[0] === '0'
+      ? parseInt('1' + ip, 10).toLocaleString(locale()).slice(1).replace(/^[^\p{Nd}]+/u, '')
+      : (parseInt(ip || '0', 10) || 0).toLocaleString(locale());
     return digits.indexOf('.') >= 0 ? s + decSep() + (fp || '') : s;
   };
   // Число рисуем по символам: у каждого — позиция в entryDigits «после него»
@@ -1295,8 +1299,11 @@ export function renderHome(root) {
     filter: (tg) => !drum.el.contains(tg),
     onFire: (x) => { if (entryDigits) { amountEl.classList.add('caret-hold'); caretFromX(x); } },
     onMove: (x) => { if (entryDigits) caretFromX(x); },
-    onEnd: () => amountEl.classList.remove('caret-hold'),
-    onTap: () => { if (entryCaret != null) { entryCaret = null; renderAmount(); } },
+    onEnd: () => {
+      amountEl.classList.remove('caret-hold');
+      if (entryCaret == null) { dropLeadingZeros(); renderAmount(); }
+    },
+    onTap: () => { if (entryCaret != null) { entryCaret = null; dropLeadingZeros(); renderAmount(); } },
   });
   // Сумма занимает место слева от плиток (валюта и «+») и прижата к ним вправо,
   // как на калькуляторе. Длинные числа уменьшаем, чтобы влезали в одну строку.
@@ -1329,12 +1336,20 @@ export function renderHome(root) {
   // --- Клавиатура (без подтверждения — запись по тапу на категорию).
   // Точка «.» слева от нуля — для дробных сумм (до 2 знаков после точки). ---
   const keypad = el('.entry-keypad');
-  // Нормализация после вставки/удаления в середине: без ведущих нулей
-  // («015» → «15»), «.5» → «0.5»; курсор сдвигается вместе с текстом.
-  const normalizeEntry = () => {
+  // Правка закончена (курсор ушёл в конец) — ведущие нули больше не нужны:
+  // «0500» → «500», «0 000» → пусто.
+  const dropLeadingZeros = () => {
+    entryDigits = entryDigits.replace(/^0+(?=\d)/, '');
+    if (entryDigits === '0') entryDigits = '';
+  };
+  // Нормализация после вставки/удаления в середине: «.5» → «0.5», курсор
+  // сдвигается вместе с текстом. После вставки убираем ведущие нули СЛЕВА от
+  // курсора («0|15»); нули справа от него и после удаления остаются: стёрли
+  // двойку в «20 000» — видно «0 000», набрали 1 — «10 000».
+  const normalizeEntry = (inserted) => {
     let c = entryCaret;
-    while (entryDigits.length > 1 && entryDigits[0] === '0' && entryDigits[1] !== '.') {
-      entryDigits = entryDigits.slice(1); if (c != null) c = Math.max(0, c - 1);
+    while (inserted && c > 0 && entryDigits.length > 1 && entryDigits[0] === '0' && entryDigits[1] !== '.') {
+      entryDigits = entryDigits.slice(1); c--;
     }
     if (entryDigits[0] === '.') { entryDigits = '0' + entryDigits; if (c != null) c++; }
     if (entryDigits === '0.' && c === 0) c = null;
@@ -1373,7 +1388,7 @@ export function renderHome(root) {
       if (dot >= 0 && entryCaret > dot && entryDigits.length - dot - 1 >= 2) { rejectInput(); return; }
       entryDigits = entryDigits.slice(0, entryCaret) + d + entryDigits.slice(entryCaret);
       entryCaret++;
-      normalizeEntry();
+      normalizeEntry(true);
     }
     renderAmount();
   };
@@ -1387,7 +1402,7 @@ export function renderHome(root) {
       if (entryDigits.length - entryCaret > 2) { rejectInput(); return; }
       entryDigits = entryDigits.slice(0, entryCaret) + '.' + entryDigits.slice(entryCaret);
       entryCaret++;
-      normalizeEntry();
+      normalizeEntry(true);
     }
     renderAmount();
   };
@@ -1413,7 +1428,6 @@ export function renderHome(root) {
       entryDigits = entryDigits.slice(0, entryCaret - 1) + entryDigits.slice(entryCaret);
       entryCaret--;
       normalizeEntry();
-      if (entryDigits === '0' && entryCaret === 0) { entryDigits = ''; entryCaret = null; }
     } else if (entryDigits) entryDigits = entryDigits.slice(0, -1);
     else if (sumParts.length) {
       const last = sumParts.pop();
