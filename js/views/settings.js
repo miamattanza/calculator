@@ -200,6 +200,7 @@ export function renderSettings(root, rerenderApp) {
   // Категории
   root.appendChild(el('.settings-group', {}, [
     navRow('🏷', t('categories_manage'), () => openCategoriesManager()),
+    navRow('💬', t('marks_title'), () => openNoteMarks()),
     navRow('❓', t('ob_start'), () => startOnboarding()),
   ]));
 
@@ -383,6 +384,37 @@ function openCategoriesManager() {
     listWrap,
   );
   sheet(t('manage_categories'), body);
+}
+
+// ---- Пометки в комментариях ----
+// Что можно написать в комментарии к операции, чтобы итоги истории посчитались
+// по-другому. Примеры — обычные строки истории: сумму в них делит тот же код,
+// что и в самой истории, поэтому описание не расходится с подсчётом.
+function openNoteMarks() {
+  const cats = store.categoriesByType('expense');
+  const row = (i, amount, note) => {
+    const cat = cats[i % (cats.length || 1)];
+    return el('.trx-row', {}, [
+      cat ? catIcon(cat, 'trx-icon') : null,
+      el('.trx-main', {}, [
+        el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
+        el('.trx-note', { text: note }),
+      ]),
+      trxAmountNode({ type: 'expense', amount, currency: store.baseCurrency(), rate: 1, note }, { split: true }),
+    ]);
+  };
+  // «Включается кнопкой ½ над историей»: на месте {b} — сама кнопка в тексте.
+  const [onBefore, onAfter] = t('mark_split_on').split('{b}');
+  sheet(t('marks_title'), el('.form', {}, [
+    el('.setting-hint.mark-intro', { text: t('marks_intro') }),
+    el('.mark', {}, [
+      el('.mark-keys', { 'aria-hidden': 'true' }, ['4', '/4', '½'].map((k) => el('span.mark-key', { text: k }))),
+      el('.mark-title', { text: t('mark_split_t') }),
+      el('.mark-text', { text: t('mark_split_d') }),
+      el('.trx-group', {}, [row(0, 2000, t('mark_split_ex')), row(1, 900, '/3'), row(2, 1000, '½')]),
+      el('.mark-text', {}, [onBefore, el('span.mark-btn', { text: '½' }), onAfter]),
+    ]),
+  ]));
 }
 
 export function openCategoryEditor(existing, onDone = () => {}, presetType, presetSlot) {

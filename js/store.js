@@ -5,7 +5,7 @@
 
 import { db } from './db.js';
 import { setLang, t } from './i18n.js';
-import { dateISO, monthKey, addDays, daysBetween, CURRENCIES } from './format.js';
+import { dateISO, monthKey, addDays, daysBetween, locale, CURRENCIES } from './format.js';
 import {
   DEFAULT_CATEGORIES, DEFAULT_SETTINGS, DEFAULT_TILE_MAP, PALETTE_V2_MAP, PALETTE_V3_MAP, OLD_DEFAULT_COLORS, makeCategory,
   makeTransaction, makePlanned, makeBudget, makeGoal, uid,
@@ -574,10 +574,10 @@ export async function deleteTransaction(id) {
   emit();
 }
 
-// Сумма операции в базовой валюте.
 // «Сплит»: делитель из комментария — «/2», «÷3», дробь «½ ⅓ ¼…» или отдельное
 // число («2», «(2)», «обед, 3», «2.»), от 2 до 100. Число, слитое с буквами
-// («2шт», «Т2»), и десятичные («2.5») не считаются. Нет числа — 1.
+// («2шт», «Т2»), десятичные («2.5») и числа, которые явно не «на сколько
+// человек» (isOtherNumber), не считаются. Нет числа — 1.
 const SPLIT_FRAC = { '½': 2, '⅓': 3, '¼': 4, '⅕': 5, '⅙': 6, '⅐': 7, '⅛': 8, '⅑': 9, '⅒': 10 };
 export function splitDivisor(trx) {
   const n = String((trx && trx.note) || '');
@@ -588,11 +588,12 @@ export function splitDivisor(trx) {
     const fr = n.match(/[½⅓¼⅕⅙⅐⅛⅑⅒]/);
     if (fr) d = SPLIT_FRAC[fr[0]];
     else {
-      // Отдельное число: по бокам не буквы/цифры; часть десятичного («2.5») — нет.
-      for (const t of n.matchAll(/\d+(?:[.,]\d+)?/g)) {
-        const before = n[t.index - 1] || ' ', after = n[t.index + t[0].length] || ' ';
-        if (/[\p{L}\p{N}]/u.test(before) || /[\p{L}\p{N}]/u.test(after)) continue;
-        if (!/^\d{1,3}$/.test(t[0])) continue;
+      // Отдельное число: по бокам не буквы/цифры. Десятичное («2.5»), время
+      // («18:30») и сумма по разрядам («10 000») — одно число, не делитель.
+      for (const t of n.matchAll(/\d+(?:[.,:]\d+|[ \u00A0\u202F]\d{3}(?!\d))*/g)) {
+        const before = n.slice(0, t.index), after = n.slice(t.index + t[0].length);
+        if (/[\p{L}\p{N}]$/u.test(before) || /^[\p{L}\p{N}]/u.test(after)) continue;
+        if (!/^\d{1,3}$/.test(t[0]) || isOtherNumber(before, after)) continue;
         d = parseInt(t[0], 10);
         break;
       }
@@ -601,6 +602,36 @@ export function splitDivisor(trx) {
   return d >= 2 && d <= 100 ? d : 1;
 }
 
+// Число в комментарии — не «на сколько человек», а процент («30%»), деньги
+// («50 ₽», «$20», «Rp 50», «50 руб») или дата («15 декабря», «15 de diciembre»).
+// Валюты буквами — коды и обозначения от двух букв (не «с» и «m»: это и слова).
+const CUR_WORDS = new Set(Object.entries(CURRENCIES).flatMap(([code, c]) => [code, c.symbol, c.symbol.toLowerCase()]).filter((w) => /^\p{L}{2,}$/u.test(w)));
+function isOtherNumber(before, after) {
+  if (/^\s*[%٪％]/.test(after) || /^\s*\p{Sc}/u.test(after) || /\p{Sc}\s*$/u.test(before)) return true;
+  if (CUR_WORDS.has((before.match(/(\p{L}+)\s*$/u) || [])[1])) return true;
+  const next = (after.match(/^\s*(?:de\s+)?(\p{L}+)/u) || [])[1];
+  return !!next && (CUR_WORDS.has(next) || /^р(?:уб(?:л\p{L}*)?)?$/iu.test(next) || monthWords().has(next.toLowerCase()));
+}
+
+// Названия месяцев при числе на языке приложения («декабря», «дек»).
+let monthCache = { lang: '', words: null };
+function monthWords() {
+  const lang = locale();
+  if (monthCache.lang !== lang) {
+    const words = new Set();
+    for (const month of ['long', 'short']) {
+      const f = new Intl.DateTimeFormat(lang, { day: 'numeric', month });
+      for (let m = 0; m < 12; m++) {
+        const p = f.formatToParts(new Date(2026, m, 15)).find((x) => x.type === 'month');
+        if (p) words.add(p.value.replace(/\.$/, '').toLowerCase());
+      }
+    }
+    monthCache = { lang, words };
+  }
+  return monthCache.words;
+}
+
+// Сумма операции в базовой валюте.
 export function baseAmount(item) {
   return (Number(item.amount) || 0) * (Number(item.rate) || 1);
 }
