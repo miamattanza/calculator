@@ -125,8 +125,8 @@ export function openSearch(initial = {}) {
   const saveNoFav = () => { if (!!store.getState().settings.histNoFav !== f.noFav) store.setSetting('histNoFav', f.noFav); };
   const setNoFav = (v) => { f.noFav = !!v; syncFavInputs(); run(); saveNoFav(); };
   const syncFavInputs = () => favCtl.set(f.noFav);
-  // «Сплит»: суммы операций с числом в комментарии («/2», «2», «3»…) делятся на
-  // это число — в строках, итогах дней и общем итоге. Настройка histSplit.
+  // «Сплит»: число в комментарии («3», «/2») делит сумму, число с минусом («-600»)
+  // вычитается — в строках, итогах дней и общем итоге. Настройка histSplit.
   f.split = !!store.getState().settings.histSplit;
 
   // Панель фильтров — скрыта по умолчанию, раскрывается кнопкой «Фильтр».
@@ -261,7 +261,7 @@ export function openSearch(initial = {}) {
     const counted = f.noFav ? list.filter((x) => !x.fav) : list;
     // Запланированные (ещё не подтверждённые) операции видны в списке, но в
     // итог и среднее за день не входят — как и в балансе.
-    const sumOf = (split) => counted.reduce((s, trx) => s + (trx.pending ? 0 : store.baseAmount(trx) / (split ? store.splitDivisor(trx) : 1) * (trx.type === 'income' ? 1 : -1)), 0);
+    const sumOf = (split) => counted.reduce((s, trx) => s + (trx.pending ? 0 : store.baseAmount(trx) * (split ? store.splitShare(trx) : 1) * (trx.type === 'income' ? 1 : -1)), 0);
     const net = sumOf(f.split);
     // Сплит включён и что-то поделено — рядом полная сумма (без деления).
     const full = f.split ? sumOf(false) : net;

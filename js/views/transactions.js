@@ -1974,14 +1974,14 @@ export function renderHome(root) {
   const useCur = hasSwitch && settings[curKey] === 'current';
   // Сумма в валюте c: покупки в этой же валюте — как есть (точно), остальные —
   // через основную по курсу дня покупки и сегодняшнему курсу c.
-  // «Сплит» (кнопка ½, общая с полной историей): суммы с числом в комментарии
-  // делятся на него — в итоге месяца остаётся своя доля.
+  // «Сплит» (кнопка ½, общая с полной историей): число в комментарии делит
+  // сумму, число с минусом вычитается — в итоге месяца остаётся своя доля.
   const splitOn = !!settings.histSplit;
-  const sd = (x) => (splitOn ? store.splitDivisor(x) : 1);
+  const share = (x) => (splitOn ? store.splitShare(x) : 1);
   const monthTotalIn = (c) => {
-    if (c === base) return monthTx.reduce((sum, x) => sum + store.baseAmount(x) / sd(x), 0);
+    if (c === base) return monthTx.reduce((sum, x) => sum + store.baseAmount(x) * share(x), 0);
     const r = store.rateToBase(c) || 1;
-    return monthTx.reduce((sum, x) => sum + (x.currency === c ? Number(x.amount) || 0 : store.baseAmount(x) / r) / sd(x), 0);
+    return monthTx.reduce((sum, x) => sum + (x.currency === c ? Number(x.amount) || 0 : store.baseAmount(x) / r) * share(x), 0);
   };
   const monthLbl = formatDate(mFrom, { month: 'long' });
   const curLabel = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
@@ -2119,9 +2119,10 @@ function renderGroupedRows(container, items, base) {
 export function trxAmountNode(trx, opts = {}) {
   const base = store.baseCurrency();
   const sign = trx.type === 'income' ? 1 : -1;
-  // «Сплит»: сверху — исходная сумма как есть, ниже мелко (цветом) — в основной
-  // валюте с делением на число из комментария: «809 ₽ / 3 = 270 ₽».
-  const div = opts.split ? store.splitDivisor(trx) : 1;
+  // «Сплит»: сверху — исходная сумма как есть, ниже мелко (цветом) — своя доля
+  // в основной валюте: «/ 3 = 270 ₽», «− 600 = 400 ₽», а для суммы в другой
+  // валюте — вместе с пересчётом: «809 ₽ / 3 = 270 ₽».
+  const mark = opts.split ? store.splitMark(trx) : null;
   const baseVal = store.baseAmount(trx);
   let mainVal, mainCur, subText = null;
   if (store.getState().settings.convertAll) {
@@ -2133,11 +2134,14 @@ export function trxAmountNode(trx, opts = {}) {
     mainVal = Number(trx.amount) || 0;
     if (trx.currency !== base) subText = money(baseVal, base);
   }
-  if (div > 1) {
-    const part = money(Math.round(baseVal / div), base);
-    subText = mainCur === base ? `/ ${div} = ${part}` : `${money(Math.round(baseVal), base)} / ${div} = ${part}`;
+  if (mark) {
+    // Вычитание в своей валюте — с копейками, как записано; остальное — до целых.
+    const round = mark.minus && trx.currency === base ? (v) => Math.round(v * 100) / 100 : (v) => Math.round(v);
+    const whole = round(baseVal), part = round(baseVal * store.splitShare(trx));
+    const op = mark.div ? `/ ${mark.div}` : `− ${round(whole - part).toLocaleString(locale())}`;
+    subText = `${mainCur === base ? '' : money(whole, base) + ' '}${op} = ${money(part, base)}`;
   }
-  return el('.trx-amount' + (div > 1 ? '.split' : ''), {}, [
+  return el('.trx-amount' + (mark ? '.split' : ''), {}, [
     el('.trx-amount-main', { class: trx.type, text: signedMoney(mainVal * sign, mainCur) }),
     subText ? el('.trx-amount-orig', { text: subText }) : null,
   ]);
@@ -2272,9 +2276,10 @@ export function wrapSwipeRow(content, trx) {
   // слева синхронно (единая плашка), кнопка удаления — справа. Обе спрятаны за
   // краями, поэтому при свайпе влево комментарий не «просвечивает».
   const place = (x) => {
+    if (!DEL_W) measure();
     content.style.transform = `translateX(${x}px)`;
     comment.style.transform = `translateX(${-COMMENT_W + Math.max(0, x)}px)`;
-    del.style.transform = `translateX(${DEL_W + Math.min(0, x)}px)`;
+    del.style.transform = `translateX(${x < 0 ? DEL_W + x : DEL_W + 2}px)`;   // +2 — целиком за краем
   };
   const anim = (on) => { content.style.transition = comment.style.transition = del.style.transition = on || 'none'; };
 
@@ -2418,8 +2423,8 @@ export function dayTotals(items, opts = {}) {
   for (const trx of items) {
     const d = m.get(trx.date) || { net: 0, allPending: true };
     if (opts.skipFav && trx.fav) { m.set(trx.date, d); continue; }
-    const div = opts.split ? store.splitDivisor(trx) : 1;
-    d.net += store.baseAmount(trx) / div * (trx.type === 'income' ? 1 : -1);
+    const share = opts.split ? store.splitShare(trx) : 1;
+    d.net += store.baseAmount(trx) * share * (trx.type === 'income' ? 1 : -1);
     if (!trx.pending) d.allPending = false;
     m.set(trx.date, d);
   }

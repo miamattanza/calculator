@@ -1015,6 +1015,7 @@ body.reordering .key-del .pencil-body { transform: translateX(3px); transition-d
   position: fixed; left: 50%; bottom: calc(var(--safe-bottom) + 96px);
   transform: translate(-50%, 20px); background: rgba(30,30,32,0.95); color: #fff;
   padding: 12px 20px; border-radius: 12px; font-size: 15px; z-index: 200;
+  width: max-content; max-width: calc(100vw - 32px);   /* одна-две строки, а не узкий столбик */
   opacity: 0; transition: all .3s; backdrop-filter: blur(10px);
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -1418,7 +1419,8 @@ body.reordering .cat-viewport {
 [dir="rtl"] .trx-group > .swipe-wrap::after { left: 0; right: 64px; }
 .trx-group > .swipe-wrap:last-child::after { display: none; }
 .swipe-content { position: relative; z-index: 1; background: var(--card); will-change: transform; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.swipe-actions { position: absolute; top: 0; bottom: 0; inset-inline-end: 0; display: flex; will-change: transform; }
+.swipe-actions { position: absolute; top: 0; bottom: 0; inset-inline-end: 0; display: flex; will-change: transform; transform: translateX(105%); }
+[dir="rtl"] .swipe-actions { transform: translateX(-105%); }   /* до свайпа — за краем: иначе красный проступал на скруглённых углах */
 .swipe-del, .swipe-hide { padding: 0 22px; border: none; font: inherit; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; display: flex; align-items: center; justify-content: center; }
 .swipe-del { background: var(--red); }
 /* «Удалить» без блока действий (конвертер, категории и др. — swipeDeleteRow):
@@ -1885,11 +1887,13 @@ button.avg-card:active { opacity: .85; }
 /* Настройки → «Пометки в комментариях»: что написать — крупно «клавишами»,
    ниже смысл и пример строками истории. */
 .mark-intro { padding: 0; font-size: 15px; }
+.form.marks { gap: 20px; }
 .mark { display: flex; flex-direction: column; gap: 10px; }
-.mark-keys { display: flex; gap: 8px; }
+.mark-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mark-key { min-width: 38px; padding: 6px 11px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, var(--fill)); color: var(--accent); font-size: 17px; font-weight: 700; line-height: 1.2; text-align: center; direction: ltr; }
-.mark-title { font-size: 17px; font-weight: 600; }
+.mark-title { margin-inline-start: 4px; font-size: 17px; font-weight: 600; }
 .mark-text { font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.marks > .mark-text + .mark-text { margin-top: -10px; }
 .mark .trx-group { box-shadow: 0 0 0 .5px var(--sep), var(--shadow); }
 .mark .trx-row:active { background: none; }
 .mark-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; margin: 0 2px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 14px; font-weight: 800; line-height: 1; vertical-align: middle; }

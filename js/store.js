@@ -574,43 +574,119 @@ export async function deleteTransaction(id) {
   emit();
 }
 
-// «Сплит»: делитель из комментария — «/2», «÷3», дробь «½ ⅓ ¼…» или отдельное
-// число («2», «(2)», «обед, 3», «2.»), от 2 до 100. Число, слитое с буквами
-// («2шт», «Т2»), десятичные («2.5») и числа, которые явно не «на сколько
-// человек» (isOtherNumber), не считаются. Нет числа — 1.
+// ---- Сплит (кнопка «½»): что в комментарии меняет вашу долю -------------------
+// Просто число делит сумму на людей: «3», «(2)», «обед, 3», «/3», «1/3», «⅓».
+// Число с минусом вычитается из суммы: «-600», «обед - 600», «-300 -200».
+// Остальные числа ничего не меняют: проценты, время, даты, деньги, меры, номера
+// и числа слитно с буквами («30%», «18:30», «50 ₽», «2 кг», «№5», «2шт», «АИ-95»).
 const SPLIT_FRAC = { '½': 2, '⅓': 3, '¼': 4, '⅕': 5, '⅙': 6, '⅐': 7, '⅛': 8, '⅑': 9, '⅒': 10 };
-export function splitDivisor(trx) {
+// Одно число целиком: «600», «2.5», «18:30», «10 000», «1.500,50».
+const NOTE_NUMBER = /\d+(?:[.,:]\d+|[ \u00A0\u202F]\d{3}(?!\d))*/g;
+
+// → { div: 3 } — разделить на троих, { minus: 600 } — вычесть 600, null — ничего.
+export function splitMark(trx) {
   const n = String((trx && trx.note) || '');
-  let d = 1;
-  let m = n.match(/[\/÷]\s*(\d{1,3})(?!\d)/);
-  if (m) d = parseInt(m[1], 10);
-  else {
-    const fr = n.match(/[½⅓¼⅕⅙⅐⅛⅑⅒]/);
-    if (fr) d = SPLIT_FRAC[fr[0]];
-    else {
-      // Отдельное число: по бокам не буквы/цифры. Десятичное («2.5»), время
-      // («18:30») и сумма по разрядам («10 000») — одно число, не делитель.
-      for (const t of n.matchAll(/\d+(?:[.,:]\d+|[ \u00A0\u202F]\d{3}(?!\d))*/g)) {
-        const before = n.slice(0, t.index), after = n.slice(t.index + t[0].length);
-        if (/[\p{L}\p{N}]$/u.test(before) || /^[\p{L}\p{N}]/u.test(after)) continue;
-        if (!/^\d{1,3}$/.test(t[0]) || isOtherNumber(before, after)) continue;
-        d = parseInt(t[0], 10);
-        break;
-      }
-    }
+  if (!/[\d½⅓¼⅕⅙⅐⅛⅑⅒]/.test(n)) return null;
+  const amount = Number(trx.amount) || 0;
+  const nums = [...n.matchAll(NOTE_NUMBER)].map((m) => ({
+    text: m[0], value: noteValue(m[0]), end: m.index + m[0].length, before: n.slice(0, m.index), after: n.slice(m.index + m[0].length),
+  }));
+
+  // 1. С минусом — вычесть; несколько таких чисел — все. Больше самой суммы — нет.
+  let minus = 0, chained = false;
+  for (const x of nums) {
+    x.dash = dashBefore(x, chained);
+    const counts = x.dash === 'minus' && x.value > 0 && !isQuantity(x.after)
+      && (!/^\p{L}/u.test(x.after) || isMoney(x.after))                    // «-600р» — да, «-2шт» — нет
+      && !(/^\d{1,2}\.\d{1,2}$/.test(x.text) && /\s$/.test(x.before));     // «билеты - 15.12» — дата
+    if (counts) minus += x.value;
+    chained = counts || x.value === amount;                                // «-300-200», «1000-600»
   }
-  return d >= 2 && d <= 100 ? d : 1;
+  if (minus > 0 && minus <= amount) return { minus };
+
+  // 2. С чертой — разделить: «/3», «1/3», «1000/4» (1000 — сама сумма). «25/12» — дата.
+  for (const m of n.matchAll(/[\/÷]\s*(\d{1,3})(?!\d|[.,:\/]\d)/g)) {
+    const left = nums.find((x) => x.end === m.index), d = Number(m[1]);
+    if ((!left || left.value === 1 || left.value === amount) && d >= 2 && d <= 100) return { div: d };
+  }
+  const fr = n.match(/(?:^|\D)([½⅓¼⅕⅙⅐⅛⅑⅒])(.*)/su);
+  if (fr && !isQuantity(fr[2])) return { div: SPLIT_FRAC[fr[1]] };
+
+  // 3. Просто число: в тексте — до 20 («бензин 95» — не люди), одно в комментарии — до 100.
+  for (const x of nums) {
+    if (x.dash || !/^\d{1,3}$/.test(x.text)) continue;
+    if (/[\p{L}\p{N}]$/u.test(x.before) || /^[\p{L}\p{N}]/u.test(x.after) || isOtherNumber(x.before, x.after)) continue;
+    const alone = !/[\p{L}\p{N}]/u.test(x.before + x.after);
+    if (x.value >= 2 && x.value <= (alone ? 100 : 20)) return { div: x.value };
+  }
+  return null;
 }
 
-// Число в комментарии — не «на сколько человек», а процент («30%»), деньги
-// («50 ₽», «$20», «Rp 50», «50 руб») или дата («15 декабря», «15 de diciembre»).
+// Ваша доля суммы: 1 — вся, 1/3 — на троих, 0.4 — «-600» из 1000.
+export function splitShare(trx) {
+  const m = splitMark(trx);
+  if (!m) return 1;
+  return m.div ? 1 / m.div : 1 - m.minus / Number(trx.amount);
+}
+
+// «10 000», «50.000», «1 500,50» → число; время и дата с годом → NaN.
+function noteValue(s) {
+  const m = s.match(/^(\d{1,3}(?:[ \u00A0\u202F.,]\d{3})+|\d+)(?:[.,](\d{1,2}))?$/);
+  return m ? Number(m[1].replace(/\D/g, '') + (m[2] ? '.' + m[2] : '')) : NaN;
+}
+
+// Чёрточка перед числом: 'minus' — минус («-600», «обед - 600», «минус 600» — так
+// пишет диктовка), 'hyphen' — дефис («АИ-95», «2-3»), '' — нет её или это тире
+// в тексте («кафе — 2»). chained — слева число, от которого отнимают.
+function dashBefore(x, chained) {
+  // Валюта между минусом и числом: «-$20», «-Rp 50.000».
+  const s = x.before.replace(/(?:\p{Sc}|\p{L}+)\s*$/u, (w) => (/\p{Sc}/u.test(w) || CUR_WORDS.has(w.trim()) ? '' : w));
+  if (/(?:^|[^\p{L}])(?:минус|minus|meno|menos|moins|kurang|ناقص)\s*$/iu.test(s)) return 'minus';
+  const m = s.match(/(\S?)(\s*)([-−–—])(\s*)$/);
+  if (!m) return '';
+  const [, left, gapL, sign, gapR] = m;
+  if (!left) return 'minus';
+  if (gapL) return sign === '—' && gapR ? '' : 'minus';
+  if (/\d/.test(left)) return chained ? 'minus' : 'hyphen';
+  if (!/\p{L}/u.test(left)) return 'minus';
+  // «обед-600» слитно — минус, а «АИ-95», «Ту-154», «Дом-2» — название.
+  const word = s.match(/(\p{L}+)[-−–—]\s*$/u)[1];
+  return x.value > 100 && word.length > 2 && word !== word.toUpperCase() ? 'minus' : 'hyphen';
+}
+
 // Валюты буквами — коды и обозначения от двух букв (не «с» и «m»: это и слова).
-const CUR_WORDS = new Set(Object.entries(CURRENCIES).flatMap(([code, c]) => [code, c.symbol, c.symbol.toLowerCase()]).filter((w) => /^\p{L}{2,}$/u.test(w)));
+const CUR_WORDS = new Set(Object.entries(CURRENCIES).flatMap(([code, c]) => [code, code.toLowerCase(), c.symbol, c.symbol.toLowerCase()]).filter((w) => /^\p{L}{2,}$/u.test(w)));
+function isMoney(after) {
+  const w = (after.match(/^\s*(\p{L}+)/u) || [])[1];
+  return /^\s*\p{Sc}/u.test(after) || (!!w && (CUR_WORDS.has(w) || /^р(?:уб(?:л\p{L}*)?)?$/iu.test(w)));
+}
+
+// Меры и время при числе — «2 кг», «3 дня», «5 тыс» — на всех языках приложения.
+const UNITS = new RegExp('^(?:' + [
+  'кг|гр?|грамм\\p{L}*|кило|л|литр\\p{L}*|мл|км|м|см|мм|гб|мб|квт|тыс\\p{L}*|млн',
+  'мин(?:ут\\p{L}*)?|ч|час(?:а|ов)?|утра|вечера|ноч[иь]|ночей|дн(?:я|ей|и)?|день|сут(?:ок|ки)|нед(?:ел\\p{L}*)?|мес(?:яц\\p{L}*)?|года?|лет|раза?',
+  'kg|gr?|l|lt|ml|km|m|cm|mm|gb|mb|kwh|lbs?|oz|k|min|h|hrs?|am|pm',
+  'minutes?|hours?|days?|nights?|weeks?|months?|years?|times',
+  'minuti|ore|giorni|notti|settimane|mesi|anni|volte|mila',
+  'menit|jam|hari|malam|minggu|bulan|tahun|kali|ribu|rb|juta|jt',
+  'minutos|horas|días|noches|semanas|meses|años|veces|mil',
+  'heures|jours|nuits|semaines|mois|ans|années|fois|mille',
+  'كغ|كجم|كيلو|كم|لتر|دقيقة|دقائق|ساعة|ساعات|يوم|يوما|أيام|ليال|أسبوع|أسابيع|شهر|شهرا|أشهر|شهور|سنة|سنوات|مرات|ألف|آلاف',
+].join('|') + ')$', 'iu');
+// Процент, мера или дата: «30%», «2 кг», «15 декабря», «15 de diciembre», «15-го»
+// («на 3-х» — люди).
+function isQuantity(after) {
+  if (/^\s*[%٪％°]/.test(after) || /^-(?!(?:х|ых|и|ти)(?!\p{L}))\p{L}/iu.test(after)) return true;
+  const w = (after.match(/^\s*(?:de\s+)?(\p{L}+)(?!['’\p{L}])/u) || [])[1];
+  return !!w && (UNITS.test(w) || monthWords().has(w.toLowerCase()));
+}
+
+// Число без минуса — не «на сколько человек»: мера, дата, деньги («50 ₽», «$20»),
+// номер («№5»), «+50», «2 x 500», «2-3», «25/12», нумерация «1) хлеб 2) молоко».
 function isOtherNumber(before, after) {
-  if (/^\s*[%٪％]/.test(after) || /^\s*\p{Sc}/u.test(after) || /\p{Sc}\s*$/u.test(before)) return true;
-  if (CUR_WORDS.has((before.match(/(\p{L}+)\s*$/u) || [])[1])) return true;
-  const next = (after.match(/^\s*(?:de\s+)?(\p{L}+)/u) || [])[1];
-  return !!next && (CUR_WORDS.has(next) || /^р(?:уб(?:л\p{L}*)?)?$/iu.test(next) || monthWords().has(next.toLowerCase()));
+  return isQuantity(after) || isMoney(after)
+    || /(?:\p{Sc}|[+=×*~≈№#\/÷])\s*$/u.test(before) || CUR_WORDS.has((before.match(/(\p{L}+)\s*$/u) || [])[1])
+    || /^(?:[-−–—+]|\s*[xх×*\/÷]\s*)\d/iu.test(after) || (/^\)/.test(after) && !before.includes('('));
 }
 
 // Названия месяцев при числе на языке приложения («декабря», «дек»).

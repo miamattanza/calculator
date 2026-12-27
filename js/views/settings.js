@@ -5,7 +5,7 @@ import * as store from '../store.js';
 import { t, availableLangs, LANG_NAMES } from '../i18n.js';
 import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, rowCols, swipeDeleteRow, fromTouch, segmented } from '../dom.js';
 import { playReminderSound, trxAmountNode } from './transactions.js';
-import { CURRENCIES, currencyFlag, formatDate, dateISO } from '../format.js';
+import { CURRENCIES, currencyFlag, formatDate, dateISO, money } from '../format.js';
 import { updateRates, ensureRate, preciseRate, localCurrency } from '../rates.js';
 import { APP_VERSION } from '../models.js';
 import { iconByKey, iconsByType } from '../icons.js';
@@ -388,32 +388,38 @@ function openCategoriesManager() {
 
 // ---- Пометки в комментариях ----
 // Что можно написать в комментарии к операции, чтобы итоги истории посчитались
-// по-другому. Примеры — обычные строки истории: сумму в них делит тот же код,
+// по-другому. Примеры — обычные строки истории: долю в них считает тот же код,
 // что и в самой истории, поэтому описание не расходится с подсчётом.
 function openNoteMarks() {
   const cats = store.categoriesByType('expense');
+  const base = store.baseCurrency();
+  let others = 0;   // сколько в примерах «не ваше» — второе число итога
   const row = (i, amount, note) => {
     const cat = cats[i % (cats.length || 1)];
+    const trx = { type: 'expense', amount, currency: base, rate: 1, note };
+    others += amount * (1 - store.splitShare(trx));
     return el('.trx-row', {}, [
       cat ? catIcon(cat, 'trx-icon') : null,
       el('.trx-main', {}, [
         el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
         el('.trx-note', { text: note }),
       ]),
-      trxAmountNode({ type: 'expense', amount, currency: store.baseCurrency(), rate: 1, note }, { split: true }),
+      trxAmountNode(trx, { split: true }),
     ]);
   };
+  const mark = (keys, title, text, rows) => el('.mark', {}, [
+    el('.mark-head', {}, [...keys.map((k) => el('span.mark-key', { text: k, 'aria-hidden': 'true' })), el('span.mark-title', { text: t(title) })]),
+    el('.mark-text', { text: t(text) }),
+    el('.trx-group', {}, rows),
+  ]);
   // «Включается кнопкой ½ над историей»: на месте {b} — сама кнопка в тексте.
   const [onBefore, onAfter] = t('mark_split_on').split('{b}');
-  sheet(t('marks_title'), el('.form', {}, [
+  sheet(t('marks_title'), el('.form.marks', {}, [
     el('.setting-hint.mark-intro', { text: t('marks_intro') }),
-    el('.mark', {}, [
-      el('.mark-keys', { 'aria-hidden': 'true' }, ['4', '/4', '½'].map((k) => el('span.mark-key', { text: k }))),
-      el('.mark-title', { text: t('mark_split_t') }),
-      el('.mark-text', { text: t('mark_split_d') }),
-      el('.trx-group', {}, [row(0, 2000, t('mark_split_ex')), row(1, 900, '/3'), row(2, 1000, '½')]),
-      el('.mark-text', {}, [onBefore, el('span.mark-btn', { text: '½' }), onAfter]),
-    ]),
+    mark(['4', '/4', '½'], 'mark_split_t', 'mark_split_d', [row(0, 2000, t('mark_split_ex')), row(2, 900, '/3')]),
+    mark(['-600'], 'mark_minus_t', 'mark_minus_d', [row(1, 1000, t('mark_minus_ex'))]),
+    el('.mark-text', {}, [onBefore, el('span.mark-btn', { text: '½' }), onAfter]),
+    el('.mark-text', { text: t('mark_split_sum', { sum: t('split_others', { sum: money(Math.round(others), base) }) }) }),
   ]));
 }
 
