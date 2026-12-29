@@ -60,29 +60,29 @@ async function askSeriesDelete(trx) {
   ]);
 }
 
-// ---- Надбавка «Карта» (см. store.cardFor) ----
-const pctText = (v) => v.toLocaleString(locale(), { maximumFractionDigits: 2 }) + '%';
-// Что прибавляется: «3%» или «50 ₽».
-export const feeText = (card, currency) => (card.pct ? pctText(card.pct) : money(card.add, currency));
-// «1 000 ₽ + 3%» — сколько ввели и что прибавлено. Одним куском (неразрывные
-// пробелы); в арабском знак \u200f держит порядок «справа налево» после валюты.
-export const cardText = ({ card, currency }) => (money(card.base, currency)
-  + (document.documentElement.dir === 'rtl' ? '\u200f' : '') + ' + ' + feeText(card, currency)).replace(/ /g, '\u00a0');
-// Под суммой в формах: «Карта: +3% = 1 030 ₽», пока в комментарии есть слово.
+// ---- Комиссия карты (см. store.cardFee) ----
+// «150 000 Rp + 6 150 сум» — сколько ввели и комиссия в валюте карты; '' — комиссии
+// нет. Перенести можно только перед «+» (остальные пробелы неразрывные); в арабском
+// знак \u200f держит порядок «справа налево» после валюты.
+export const cardText = (trx) => {
+  const c = store.cardPart(trx), rtl = document.documentElement.dir === 'rtl' ? '\u200f' : '';
+  return c ? `${money(trx.card.base, trx.currency)}${rtl} + ${money(c.sum, c.cur)}`.replace(/ (?!\+)/g, '\u00a0') : '';
+};
+// Под суммой в формах: «Карта: +6 150 сум = 158 200 Rp», пока в комментарии слово.
 // draft() — что сейчас в форме (amount — введённая сумма), prev — запись до правки.
 export function cardHint(draft, prev = null) {
   const node = el('.fee-line');
   const render = () => {
-    const x = draft(), card = store.cardFor(x, prev);
-    node.textContent = card ? t('card_line', { v: `\u2066+${feeText(card, x.currency)} = ${money(store.cardTotal(card, x.currency), x.currency)}\u2069` }) : '';
+    const d = draft(), x = store.putAmount(d, d.amount, prev), c = store.cardPart(x);
+    node.textContent = c ? t('card_line', { v: `\u2066+${money(c.sum, c.cur)} = ${money(x.amount, x.currency)}\u2069` }) : '';
   };
   render();
   return { node, render };
 }
-// Надбавка появилась или снята — сумма в строке истории коротко подсвечивается.
+// Комиссия появилась или снята — сумма в строке истории коротко подсвечивается.
 // Без сообщения внизу: оно закрывало бы как раз эту строку.
-function cardPulse(was, trx) {
-  if (!!was === !!trx.card) return;
+function cardPulse(prev, trx) {
+  if (!store.cardPart(prev) === !store.cardPart(trx)) return;
   document.querySelectorAll(`[data-trx-id="${trx.id}"] .trx-amount`).forEach((n) => n.classList.add('fee-pop'));
 }
 
@@ -100,7 +100,7 @@ export function openTransactionForm(existing, opts = {}) {
   let afterDate = () => {};   // перерисовка блока «Повторять» при смене даты
   const base = store.baseCurrency();
   const startCur = store.currentCurrency();
-  // Сумма в форме — как её ввели; надбавка «Карта» видна строкой ниже.
+  // Сумма в форме — как её ввели; комиссия карты видна строкой ниже.
   const model = existing ? { ...existing, amount: store.typedAmount(existing) } : {
     type: 'expense', amount: '', currency: startCur, rate: store.rateToBase(startCur) || 1,
     categoryId: null, date: dateISO(), note: '',
@@ -376,7 +376,7 @@ export function openTransactionForm(existing, opts = {}) {
       await store.removeSeries(series0.id, { keepTrxId: saved.id });
     }
     modal.close();
-    cardPulse(existing && existing.card, saved);
+    cardPulse(existing, saved);
   });
 
   setTimeout(() => amountInput.focus(), 300);
@@ -2178,10 +2178,12 @@ export function trxAmountNode(trx, opts = {}) {
     mainVal = Number(trx.amount) || 0;
     if (trx.currency !== base) subText = money(baseVal, base);
   }
-  // «Карта»: крупно — полная сумма, мелко — из чего она: «1 000 ₽ + 3%», а в
-  // другой валюте — вместе с пересчётом (от сотни — без копеек): «150 000 Rp +
-  // 3% = 850 ₽». Длинное переносится перед «=», чтобы название не сжималось.
-  if (trx.card) subText = cardText(trx) + (subText ? ' =\u00a0' + money(baseVal >= 100 ? Math.round(baseVal) : baseVal, base) : '');
+  // «Карта»: крупно — полная сумма, мелко — из чего она: «1 000 ₽ + 6 150 сум», а
+  // в другой валюте — вместе с пересчётом (от сотни — без копеек): «150 000 Rp +
+  // 6 150 сум = 870 ₽». Длинное переносится перед «+» и «=», чтобы название не
+  // сжималось.
+  const fee = cardText(trx);
+  if (fee) subText = fee + (subText ? ' =\u00a0' + money(baseVal >= 100 ? Math.round(baseVal) : baseVal, base) : '');
   if (mark) {
     // Вычитание в своей валюте — с копейками, как записано; остальное — до целых.
     const round = mark.minus && trx.currency === base ? (v) => Math.round(v * 100) / 100 : (v) => Math.round(v);
@@ -2335,7 +2337,7 @@ export function wrapSwipeRow(content, trx) {
   // тапом по другой строке или Enter) — отдельная кнопка-галочка не нужна.
   const commitNote = () => {
     const v = noteInput.value.trim();
-    if (v !== (trx.note || '')) store.saveTransaction({ id: trx.id, note: v }).then((x) => cardPulse(trx.card, x));
+    if (v !== (trx.note || '')) store.saveTransaction({ id: trx.id, note: v }).then((x) => cardPulse(trx, x));
   };
   const closeFn = () => { openState = 0; anim(EASE); place(0); if (document.activeElement === noteInput) noteInput.blur(); commitNote(); if (closeOpenSwipe === closeFn) closeOpenSwipe = null; };
   const openDel = () => { if (closeOpenSwipe && closeOpenSwipe !== closeFn) closeOpenSwipe(); openState = -1; anim(SPRING); place(-DEL_W); closeOpenSwipe = closeFn; };

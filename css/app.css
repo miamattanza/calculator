@@ -644,6 +644,7 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 .trx-amount-main.expense { color: var(--text); }
 .trx-amount-orig { font-size: 12px; color: var(--text-3); }
 .trx-amount:not(.split) .trx-amount-orig { min-width: min-content; max-width: calc(100vw - 222px); margin-inline-start: auto; }   /* названию — не меньше 100 px */
+.rec-row .trx-amount:not(.split) .trx-amount-orig { max-width: calc(100vw - 290px); }   /* справа ещё «глаз», слева — расписание */
 
 /* ---- Пустые состояния ---- */
 .empty { text-align: center; padding: 60px 20px; }
@@ -1907,11 +1908,27 @@ button.avg-card:active { opacity: .85; }
 .fee-form .trx-group { box-shadow: 0 0 0 .5px var(--sep), var(--shadow); }
 .fee-form .trx-row:active { background: none; }
 .fee-form .setting-hint { padding: 0; }
-.fee-row { display: flex; gap: 10px; }
-.fee-num { flex: 1; min-width: 0; font-size: 22px; font-weight: 700; text-align: center; }
-.fee-row .segmented { flex: 1; border-radius: 10px; }
-.fee-row .seg { min-width: 44px; font-size: 17px; border-radius: 8px; }
-/* Сумма, к которой только что прибавилась (или снялась) надбавка. */
+.fee-form .field-label { text-transform: none; font-size: 14px; letter-spacing: 0; }
+.fee-form .row-2 { align-items: flex-end; }
+/* В тёмной теме обычный фон полей сливается с листом, а здесь полей много. */
+@supports (background: color-mix(in srgb, red, blue)) {
+  .fee-form { --fill: color-mix(in srgb, var(--text) 8%, var(--bg-elev)); }
+}
+.fee-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; color: var(--text-2); }
+.fee-table { display: flex; flex-direction: column; gap: 10px; }
+.fee-row { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 500; }
+.fee-when { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.fee-num { width: 74px; padding: 10px 6px; font-size: 18px; font-weight: 700; text-align: center; }
+.fee-num::placeholder { color: var(--text-3); opacity: .5; }
+.fee-limit { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.fee-limit .fee-num { width: 62px; min-width: 0; min-height: 40px; padding: 6px 4px; font-size: 16px; }
+.fee-num.long, .fee-limit .fee-num.long { width: 76px; padding-inline: 1px; font-size: 13px; }
+.fee-row .segmented { width: 88px; flex: none; border-radius: 10px; }
+.fee-row .seg { padding: 10px 4px; font-size: 16px; border-radius: 8px; }
+/* Вторая ставка пустая — порог не действует. */
+.fee-table.single .fee-row:last-child .fee-when { opacity: .45; }
+.fee-one { font-size: 13px; line-height: 1.4; color: var(--text-3); }
+/* Сумма, к которой только что прибавилась (или снялась) комиссия карты. */
 .trx-amount.fee-pop { animation: feePop .5s ease-out; transform-origin: right center; }
 [dir="rtl"] .trx-amount.fee-pop { transform-origin: left center; }
 .trx-amount.fee-pop > * { animation: feeTint 1.6s ease-out; }

@@ -536,7 +536,7 @@ export async function saveTransaction(data) {
         amount: data.amount != null ? Number(data.amount) : existing.amount,
         rate: data.rate != null ? Number(data.rate) : existing.rate }
     : makeTransaction(data);
-  // В data.amount — сумма, как её ввели; надбавка «Карта» прибавляется к ней.
+  // В data.amount — сумма, как её ввели; комиссия карты прибавляется к ней.
   putAmount(trx, existing && data.amount == null ? typedAmount(existing) : trx.amount, existing);
   // Операция на будущую дату — «запланированная»: видна в истории
   // полупрозрачной, но в баланс, итоги и лимиты не входит, пока в её день
@@ -576,13 +576,20 @@ export async function deleteTransaction(id) {
   emit();
 }
 
-// ---- «Карта»: надбавка к расходу по слову в комментарии ----------------------
-// Настройка cardFee: { on, kind: 'pct' | 'sum', value, cur }. Если в комментарии
-// расхода есть слово «карта», процент или сумма прибавляются к самой записи —
-// баланс, лимиты и аналитика видят уже полную сумму. В операции остаётся card:
-// { base — сколько ввели, pct | add — что прибавлено (add — в валюте операции) },
-// поэтому при правке надбавка считается от введённой суммы и не удваивается, а
-// без слова возвращается прежняя сумма.
+// ---- «Карта»: комиссия банка по слову в комментарии --------------------------
+// Настройка cardFee: { on,
+//   cur   — валюта карты: в ней банк считает комиссию, в ней же и показываем;
+//   tcur  — валюта тарифа банка (порог и ставки «числом»), обычно доллар;
+//   limit — порог покупки в валюте тарифа;
+//   low, high — ставки до порога (включительно) и свыше: { v: 0.5, pct: false } —
+//           0,5 $, { v: 0.5, pct: true } — 0,5%. high = null — ставка одна.
+// }
+// Если в комментарии расхода есть слово «карта», комиссия прибавляется к самой
+// записи — баланс, лимиты и аналитика видят полную сумму. В операции остаётся
+// card: { base — сколько ввели, add — комиссия в валюте операции, sum и cur — она
+// же в валюте карты, fee — тариф, tr и k — курсы }. Поэтому при правке комиссия
+// считается от введённой суммы по тому же тарифу и курсу и не удваивается, а без
+// слова возвращается прежняя сумма.
 const CARD_WORDS = {
   ru: 'карт(?:а|ы|е|у|ой|ою)', en: 'card', it: 'carta', id: 'kartu', es: 'tarjeta', fr: 'carte',
   ar: '(?:[بو]|لل)?(?:ال)?بطاقة',
@@ -601,51 +608,68 @@ export function hasCardWord(note, any = false) {
 }
 
 export function cardFee() {
-  const c = state.settings.cardFee || {};
-  return { on: !!c.on && Number(c.value) > 0, kind: c.kind === 'sum' ? 'sum' : 'pct', value: Number(c.value) || 0, cur: c.cur || state.settings.baseCurrency };
+  const c = state.settings.cardFee || {}, base = state.settings.baseCurrency;
+  const part = (r) => (r ? { v: Number(r.v) || 0, pct: !!r.pct } : null);
+  // kind — настройка версии 3.02: одно число, процент или сумма в валюте cur.
+  const f = c.kind
+    ? { cur: c.kind === 'sum' && c.cur || base, tcur: c.kind === 'sum' ? c.cur || base : 'USD', low: part({ v: c.value, pct: c.kind === 'pct' }), high: null }
+    : { cur: c.cur || base, tcur: c.tcur || 'USD', low: part(c.low) || part({}), high: part(c.high) };
+  return { on: !!c.on && (f.low.v > 0 || !!(f.high && f.high.v > 0)), limit: Number(c.limit) || 50, ...f };
 }
 
 // Копейки — там, где они в ходу; рупии, сумы, иены — целыми.
 const WHOLE_CUR = new Set(['IDR', 'UZS', 'JPY', 'KRW', 'VND', 'KZT', 'AMD', 'RSD']);
 const roundFee = (v, cur) => (WHOLE_CUR.has(cur) ? Math.round(v) : Math.round(v * 100) / 100);
 
-// Надбавка fee для суммы x.amount (введённой) в валюте x.currency с курсом x.rate.
-export function cardBy(fee, x) {
-  const base = Number(x.amount) || 0;
-  if (fee.kind === 'pct') return { base, pct: fee.value };
-  const toBase = fee.cur === x.currency ? null : rateToBase(fee.cur);
-  if (fee.cur !== x.currency && !toBase) return null;            // курс неизвестен
-  return { base, add: roundFee(toBase ? fee.value * toBase / (Number(x.rate) || 1) : fee.value, x.currency) };
+// Комиссия по тарифу fee для суммы x.amount (введённой) в валюте x.currency. tr —
+// сколько валюты операции в единице валюты тарифа, k — сколько валюты карты в
+// единице валюты операции. По умолчанию — по текущим курсам: все за один день, даже
+// если слово дописали к старой записи (x.rate — если курса валюты больше нет нигде).
+// null — без курса не посчитать.
+function cardBy(fee, x, tr, k) {
+  const base = Number(x.amount) || 0, rate = rateToBase(x.currency) || Number(x.rate) || 1;
+  if (x.currency === fee.tcur) tr = 1; else if (tr == null) tr = (rateToBase(fee.tcur) || 0) / rate;
+  if (x.currency === fee.cur) k = 1; else if (k == null) { const r = rateToBase(fee.cur); k = r ? rate / r : 0; }
+  if (!tr && (fee.high || !fee.low.pct)) return null;
+  const rule = fee.high && base / tr > fee.limit ? fee.high : fee.low;
+  const own = rule.pct ? base * rule.v / 100 : rule.v * tr;      // в валюте операции
+  // Банк берёт комиссию в валюте карты: в ней и округляем, а уже потом — обратно.
+  const cur = k ? fee.cur : x.currency;
+  const sum = roundFee(k ? own * k : own, cur);
+  return { base, add: cur === x.currency ? sum : roundFee(sum / k, x.currency), sum, cur, fee, tr, k };
 }
-// Полагается ли надбавка записи x (x.amount — введённая сумма). prev — эта же
-// запись до правки: её надбавка уже зафиксирована и от настройки не зависит, а
-// запись, сделанная раньше без надбавки, сама не меняется.
-export function cardFor(x, prev = null) {
+// Комиссия для записи x (x.amount — введённая сумма) или null. prev — эта же
+// запись до правки: её тариф и курс уже зафиксированы и от настройки не зависят, а
+// запись, сделанная раньше без комиссии, сама не меняется.
+function cardFor(x, prev = null) {
   if (x.type !== 'expense' || !(Number(x.amount) > 0)) return null;
   const was = prev && prev.card;
   if (was) {
     if (!hasCardWord(x.note, true)) return null;
-    if (was.pct) return { base: Number(x.amount), pct: was.pct };
-    const k = x.currency === prev.currency ? 1 : (Number(prev.rate) || 1) / (Number(x.rate) || 1);
-    return { base: Number(x.amount), add: roundFee(was.add * k, x.currency) };
+    const same = x.currency === prev.currency, move = same ? 1 : (Number(prev.rate) || 1) / (Number(x.rate) || 1);
+    if (was.fee && same && Number(x.amount) === was.base) return was;
+    // Без fee — запись версии 3.02: { base, pct } или { base, add } в своей валюте.
+    const cur = prev.currency, fee = was.fee || { cur, tcur: cur, limit: 0, low: { v: was.pct || was.add, pct: !!was.pct }, high: null };
+    return cardBy(fee, x, (was.tr == null ? 1 : was.tr) * move, (was.k == null ? 1 : was.k) / move);
   }
-  const fee = cardFee();
-  if (!fee.on || !hasCardWord(x.note) || (prev && prev.type === 'expense' && hasCardWord(prev.note))) return null;
+  const { on, ...fee } = cardFee();
+  if (!on || !hasCardWord(x.note) || (prev && prev.type === 'expense' && hasCardWord(prev.note))) return null;
   return cardBy(fee, x);
 }
-// Сумма вместе с надбавкой.
-export function cardTotal(card, currency) {
-  const add = card.pct ? roundFee(card.base * card.pct / 100, currency) : card.add;
-  return Math.round((card.base + add) * 100) / 100;
-}
-// Сколько ввели — без надбавки (в формах правки показываем именно это).
+// Сколько ввели — без комиссии (в формах правки показываем именно это).
 export function typedAmount(trx) { return trx.card ? trx.card.base : Number(trx.amount) || 0; }
-// Записать в операцию введённую сумму и надбавку к ней, если она полагается.
-function putAmount(trx, typed, prev = null) {
+// Комиссия в записи: { sum, cur } — в валюте карты; null — её нет.
+export function cardPart(trx) {
+  const c = trx && trx.card, add = c ? Math.round((trx.amount - c.base) * 100) / 100 : 0;
+  return add > 0 ? { sum: c.cur ? c.sum : add, cur: c.cur || trx.currency } : null;
+}
+// Записать в операцию введённую сумму и комиссию к ней, если она полагается (fee —
+// посчитать по этому тарифу, не глядя на комментарий: примеры в настройках).
+export function putAmount(trx, typed, prev = null, fee = null) {
   trx.amount = Number(typed);
   delete trx.card;
-  const card = cardFor(trx, prev);
-  if (card) { trx.card = card; trx.amount = cardTotal(card, trx.currency); }
+  const card = fee ? cardBy(fee, trx) : cardFor(trx, prev);
+  if (card) { trx.card = card; trx.amount = Math.round((card.base + card.add) * 100) / 100; }
   return trx;
 }
 
@@ -1121,7 +1145,7 @@ export async function syncSeries({ silent = false } = {}) {
         const rate = cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
         const trx = makeTransaction({ type: sr.type, amount: sr.amount, currency: cur, rate, categoryId: sr.categoryId, date, note: sr.note || '' });
         trx.pending = true; trx.seriesId = sr.id;
-        putAmount(trx, sr.amount);   // слово «карта» в комментарии платежа — с надбавкой
+        putAmount(trx, sr.amount);   // слово «карта» в комментарии платежа — с комиссией
         await db.put('transactions', trx);
         state.transactions.push(trx);
         changed = true;
@@ -1464,8 +1488,8 @@ function seriesRate(sr) {
   const cur = sr.currency || state.settings.baseCurrency;
   return cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
 }
-// Следующий платёж серии: { amount, currency, card } — с надбавкой «Карта», если
-// она включена и в комментарии платежа есть слово.
+// Следующий платёж серии: { amount, currency, card } — с комиссией карты, если она
+// включена и в комментарии платежа есть слово.
 export function seriesSum(sr) {
   return putAmount({ type: sr.type, currency: sr.currency || state.settings.baseCurrency, rate: seriesRate(sr), note: sr.note || '' }, Number(sr.amount) || 0);
 }

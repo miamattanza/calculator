@@ -70,11 +70,12 @@ function eyeBtn(hidden, onToggle) {
   });
 }
 
-// Сумма в строке; с надбавкой «Карта» — ниже мелко «500 ₽ + 3%».
+// Сумма в строке; с комиссией карты — ниже мелко «500 ₽ + 6 150 сум».
 function amountCell(type, x) {
+  const fee = cardText(x);
   return el('.trx-amount' + (type === 'income' ? '.income' : ''), {}, [
     el('div', { text: (type === 'income' ? '+' : '−') + money(Number(x.amount) || 0, x.currency) }),
-    x.card ? el('.trx-amount-orig', { text: cardText(x) }) : null,
+    fee ? el('.trx-amount-orig', { text: fee }) : null,
   ]);
 }
 
@@ -127,7 +128,7 @@ export function openSeriesForm(existing) {
     type: 'expense', amount: '', currency: cur0, categoryId: null, note: '',
     period: 'month', nextDate: dateISO(), paused: false,
   };
-  // Надбавка «Карта» — видна строкой под суммой, как в форме операции.
+  // Комиссия карты — строкой под суммой, как в форме операции.
   const hint = cardHint(() => {
     const currency = model.currency || base;
     return { type: model.type, amount: parseFloat(model.amount) || 0, currency, rate: store.rateToBase(currency) || 1, note: model.note };
