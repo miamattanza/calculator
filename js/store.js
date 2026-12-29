@@ -62,7 +62,7 @@ export function enterDemo() {
   state.transactions = tx;
   state.categories = cats;
   state.planned = []; state.budgets = []; state.goals = [];
-  state.settings = { ...state.settings, histNoFav: false, histSplit: false, recurring: [], together: null, togetherInvite: null, hidePlanned: false };
+  state.settings = { ...state.settings, histNoFav: false, histSplit: false, recurring: [], together: null, togetherInvite: null, hidePlanned: false, budgetMutedMonth: '' };
   trendCache = null;
   emit();
 }

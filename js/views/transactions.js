@@ -789,9 +789,14 @@ function attachCatSwipe(node, onPrev, onNext) {
   node.addEventListener('mouseup', (e) => finish(e.clientX, e.clientY));
 }
 
-// Кольцо-индикатор лимита для шапки. muted=true — уведомление отключено:
-// индикатор остаётся на месте, но «заморожен» (серый, без пульса, с косой
-// чертой), чтобы было понятно, что оповещение выключено.
+// Зачёркнутый колокольчик (24×24): уведомление о лимите отключено. Просвет под
+// черту уже вырезан в контуре — без маски, поэтому знак чёткий на любом фоне.
+const BELL_OFF = '<path fill="currentColor" d="M12 2.2C11.1 2.2 10.4 2.9 10.4 3.8L10.4 4.3C9.76 4.46 9.18 4.71 8.64 5.03L19.79 16.57L18.3 14.2L18.3 10.3C18.3 7.4 16.4 5 13.6 4.3L13.6 3.8C13.6 2.9 12.9 2.2 12 2.2ZM5.78 9.26C5.73 9.6 5.7 9.95 5.7 10.3L5.7 14.2L4 16.9C3.5 17.7 4.1 18.7 5 18.7L14.9 18.7ZM9.5 19.9L14.5 19.9C14.5 21.17 13.38 22.2 12 22.2C10.62 22.2 9.5 21.17 9.5 19.9Z"/>' +
+  '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3.6 3.4L20.4 20.8"/>';
+
+// Кольцо-индикатор лимита для шапки. muted=true — уведомление отключено до конца
+// месяца: кольцо серое и не мигает, в центре вместо процента — зачёркнутый
+// колокольчик (и до превышения лимита, и после).
 function budgetRingSvg(ratio, muted) {
   const NS = 'http://www.w3.org/2000/svg';
   const size = 30, sw = 3, r = (size - sw) / 2, cx = size / 2, c = 2 * Math.PI * r;
@@ -819,22 +824,28 @@ function budgetRingSvg(ratio, muted) {
   };
   svg.appendChild(mk('var(--sep)'));
   svg.appendChild(mk(color, `${clamped * c} ${c}`));
-  // В центре — процент заполнения числом (без «%», чтобы помещалось): «75».
-  // Только до 99: с превышением лимита числа нет — кольцо бордовое и мигает.
-  // 99,6% не округляем до «100», чтобы не путать с превышением.
-  if (ratio < 1) {
+  // В центре: уведомление отключено — зачёркнутый колокольчик, иначе процент
+  // заполнения числом (без «%», чтобы помещалось): «75». Только до 99: с
+  // превышением лимита числа нет — кольцо бордовое и мигает. 99,6% не округляем
+  // до «100», чтобы не путать с превышением.
+  if (muted) {
+    const bell = document.createElementNS(NS, 'g');
+    bell.setAttribute('class', 'ring-bell-off');
+    bell.setAttribute('transform', 'translate(6.6 6.5) scale(.7)');
+    bell.innerHTML = BELL_OFF;
+    svg.appendChild(bell);
+  } else if (ratio < 1) {
     const label = String(Math.min(99, Math.round(Math.max(0, ratio) * 100)));
     const txt = document.createElementNS(NS, 'text');
     txt.setAttribute('x', cx); txt.setAttribute('y', cx);
     txt.setAttribute('text-anchor', 'middle'); txt.setAttribute('dominant-baseline', 'central');
     txt.setAttribute('class', 'budget-ring-pct');
     txt.setAttribute('font-size', 11);
-    txt.setAttribute('fill', muted ? 'var(--text-2)' : color);
+    txt.setAttribute('fill', color);
     txt.textContent = label;
     svg.appendChild(txt);
     svg.setAttribute('aria-label', label + '%');
   }
-  // Отключённое уведомление — кольцо и число приглушены (CSS .muted), без пульса.
   return svg;
 }
 
@@ -1197,7 +1208,7 @@ export function renderHome(root) {
     const bs = store.budgetOverallStatus();
     // Кружок на главном экране всегда: без лимита — серый с «+» (тап →
     // «Бюджеты», где лимит задаётся); с лимитом — цветной с процентом.
-    // При отключённом уведомлении он «заморожен» (см. budgetRingSvg).
+    // При отключённом уведомлении — серый с зачёркнутым колокольчиком.
     ringHost.style.display = '';
     ringHost.classList.toggle('no-limit', !bs.has);
     ringHost.setAttribute('aria-label', bs.has ? t('tab_budgets') : t('set_limit'));
