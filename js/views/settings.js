@@ -4,7 +4,7 @@
 import * as store from '../store.js';
 import { t, availableLangs, LANG_NAMES } from '../i18n.js';
 import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, rowCols, swipeDeleteRow, fromTouch, segmented } from '../dom.js';
-import { playReminderSound, trxAmountNode } from './transactions.js';
+import { playReminderSound, trxAmountNode, feeText } from './transactions.js';
 import { CURRENCIES, currencyFlag, formatDate, dateISO, money } from '../format.js';
 import { updateRates, ensureRate, preciseRate, localCurrency } from '../rates.js';
 import { APP_VERSION } from '../models.js';
@@ -197,10 +197,28 @@ export function renderSettings(root, rerenderApp) {
   root.appendChild(el('.group-caption', { text: t('pending_rem') }));
   root.appendChild(pendingGroup);
 
+  // «Карта»: включили — сразу окно с числом (закрыли без числа — выключается
+  // обратно). Нажатие на название — то же окно, чтобы поменять число.
+  const fee = store.cardFee();
+  const askFee = () => openCardFee((saved) => { if (!saved) cardToggle.querySelector('input').checked = store.cardFee().on; });
+  const cardToggle = toggle(fee.on, (on) => {
+    if (on) askFee();
+    else store.setSetting('cardFee', { ...s.cardFee, on: false });
+  });
+  const cardRow = el('.nav-row', {}, [
+    el('.nav-icon', { text: '💳' }),
+    el('.nav-label', { role: 'button', tabindex: '0', onClick: askFee }, [
+      el('div', { text: t('card_t') }),
+      el('.nav-sub', { text: fee.on ? t('card_row', { v: feeValue(fee) }) : t('card_row_off') }),
+    ]),
+    cardToggle,
+  ]);
+
   // Категории
   root.appendChild(el('.settings-group', {}, [
     navRow('🏷', t('categories_manage'), () => openCategoriesManager()),
     navRow('💬', t('marks_title'), () => openNoteMarks()),
+    cardRow,
     navRow('❓', t('ob_start'), () => startOnboarding()),
   ]));
 
@@ -409,18 +427,80 @@ function openNoteMarks() {
   };
   const mark = (keys, title, text, rows) => el('.mark', {}, [
     el('.mark-head', {}, [...keys.map((k) => el('span.mark-key', { text: k, 'aria-hidden': 'true' })), el('span.mark-title', { text: t(title) })]),
-    el('.mark-text', { text: t(text) }),
-    el('.trx-group', {}, rows),
+    el('.mark-text', { text }),
+    rows ? el('.trx-group', {}, rows) : null,
   ]);
+  const fee = store.cardFee();
   // «Включается кнопкой ½ над историей»: на месте {b} — сама кнопка в тексте.
   const [onBefore, onAfter] = t('mark_split_on').split('{b}');
   sheet(t('marks_title'), el('.form.marks', {}, [
     el('.setting-hint.mark-intro', { text: t('marks_intro') }),
-    mark(['4', '/4', '½'], 'mark_split_t', 'mark_split_d', [row(0, 2000, t('mark_split_ex')), row(2, 900, '/3')]),
-    mark(['-600'], 'mark_minus_t', 'mark_minus_d', [row(1, 1000, t('mark_minus_ex'))]),
+    mark(['4', '/4', '½'], 'mark_split_t', t('mark_split_d'), [row(0, 2000, t('mark_split_ex')), row(2, 900, '/3')]),
+    mark(['-600'], 'mark_minus_t', t('mark_minus_d'), [row(1, 1000, t('mark_minus_ex'))]),
     el('.mark-text', {}, [onBefore, el('span.mark-btn', { text: '½' }), onAfter]),
     el('.mark-text', { text: t('mark_split_sum', { sum: t('split_others', { sum: money(Math.round(others), base) }) }) }),
+    fee.on
+      ? mark([t('card_w')], 'mark_card_t', t('mark_card_d', { v: feeValue(fee) }), [cardExample(fee)])
+      : mark([t('card_w')], 'mark_card_t', t('mark_card_off')),
   ]));
+}
+
+// ---- «Карта»: надбавка к расходу по слову в комментарии ----
+// «3%», «50 ₽» — значение из настройки.
+const feeValue = (fee) => feeText(fee.kind === 'pct' ? { pct: fee.value } : { add: fee.value }, fee.cur);
+// Пример строкой истории: кафе на 1 000, «обед, карта» — с надбавкой.
+function cardExample(fee) {
+  const cat = store.categoriesByType('expense')[1] || store.categoriesByType('expense')[0];
+  const trx = { type: 'expense', amount: 1000, currency: store.baseCurrency(), rate: 1 };
+  const card = fee.value > 0 ? store.cardBy(fee, trx) : null;
+  if (card) { trx.card = card; trx.amount = store.cardTotal(card, trx.currency); }
+  return el('.trx-row', {}, [
+    cat ? catIcon(cat, 'trx-icon') : null,
+    el('.trx-main', {}, [
+      el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }),
+      el('.trx-note', { text: t('card_ex') }),
+    ]),
+    trxAmountNode(trx),
+  ]);
+}
+
+// Окно «Карта»: число и что это — проценты или сумма (в основной валюте, а в
+// поездке — и в текущей). Сохранили — надбавка включена. onDone(сохранено).
+function openCardFee(onDone = () => {}) {
+  const fee = store.cardFee(), base = store.baseCurrency();
+  let saved = false;
+  const input = el('input.select.fee-num', { type: 'text', inputmode: 'decimal', enterkeyhint: 'done', placeholder: '0', 'aria-label': t('card_t'), value: fee.value ? String(fee.value) : '' });
+  const curs = [...new Set([base, store.currentCurrency(), ...(fee.kind === 'sum' ? [fee.cur] : [])])];
+  const unit = segmented([{ value: '%', label: '%' }, ...curs.map((c) => ({ value: c, label: sym(c) }))], fee.kind === 'sum' ? fee.cur : '%', (u) => {
+    fee.kind = u === '%' ? 'pct' : 'sum';
+    fee.cur = u === '%' ? base : u;
+    show();
+  });
+  const example = el('.trx-group');
+  const err = el('.form-error');
+  const show = () => { fee.value = parseFloat(input.value) || 0; err.textContent = ''; clear(example); example.appendChild(cardExample(fee)); };
+  const save = async () => {
+    show();
+    if (!(fee.value > 0) || (fee.kind === 'pct' && fee.value > 100)) { err.textContent = t('card_err'); return; }
+    saved = true;
+    modal.close();
+    await store.setSetting('cardFee', { ...fee, on: true });
+  };
+  input.addEventListener('input', () => {
+    const v = input.value.replace(/[^\d.,]/g, '').replace(',', '.');
+    if (v !== input.value) input.value = v;
+    show();
+  });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+  show();
+  const modal = sheet(t('card_t'), el('.form.fee-form', {}, [
+    el('.mark-text', { text: t('card_d') }),
+    el('.fee-row', {}, [input, unit]),
+    example, err,
+    el('button.btn-primary', { type: 'button', text: t('save'), onClick: save }),
+    el('.setting-hint', { text: t('card_hint') }),
+  ]), { onClose: () => onDone(saved) });
+  setTimeout(() => input.focus(), 300);
 }
 
 export function openCategoryEditor(existing, onDone = () => {}, presetType, presetSlot) {

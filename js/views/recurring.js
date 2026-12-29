@@ -7,7 +7,7 @@ import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { el, clear, sheet, field, segmented, toast, confirmDialog, toggle, catIcon } from '../dom.js';
 import { money, formatDate, dateISO, CURRENCIES } from '../format.js';
-import { recBadge, seriesRule, REC_SVG, REC_PERIODS, openTransactionForm, catPickerPager } from './transactions.js';
+import { recBadge, seriesRule, REC_SVG, REC_PERIODS, openTransactionForm, catPickerPager, cardHint, cardText } from './transactions.js';
 
 const fmtShort = (iso) => formatDate(iso, { day: 'numeric', month: 'short' });
 
@@ -70,6 +70,14 @@ function eyeBtn(hidden, onToggle) {
   });
 }
 
+// Сумма в строке; с надбавкой «Карта» — ниже мелко «500 ₽ + 3%».
+function amountCell(type, x) {
+  return el('.trx-amount' + (type === 'income' ? '.income' : ''), {}, [
+    el('div', { text: (type === 'income' ? '+' : '−') + money(Number(x.amount) || 0, x.currency) }),
+    x.card ? el('.trx-amount-orig', { text: cardText(x) }) : null,
+  ]);
+}
+
 function seriesRow(sr) {
   const cat = store.categoryById(sr.categoryId);
   const icon = el('.trx-icon-wrap', {}, [catIcon(cat, 'trx-icon'), recBadge()]);
@@ -83,14 +91,13 @@ function seriesRow(sr) {
   const when = ended ? t('rec_done')
     : sr.paused ? t('rec_paused')
       : t('rec_next', { date: fmtShort(nextD) }) + (rem != null ? ' · ' + t('rec_left', { n: rem }) : '') + (hidden ? ' · ' + t('rec_hidden') : '');
-  const sign = sr.type === 'income' ? '+' : '−';
   return el('.trx-row.rec-row' + (sr.paused || ended ? '.paused' : ''), { role: 'button', tabindex: '0', onClick: () => openSeriesForm(sr) }, [
     icon,
     el('.trx-main', {}, [
       el('.trx-title', { text: title }),
       el('.trx-note', { text: seriesRule(sr) + ' · ' + when }),
     ]),
-    el('.trx-amount' + (sr.type === 'income' ? '.income' : ''), { text: sign + money(Number(sr.amount) || 0, sr.currency || store.baseCurrency()) }),
+    amountCell(sr.type, store.seriesSum(sr)),
     sr.paused || ended ? null : eyeBtn(hidden, (h) => store.setSeriesHidden(sr.id, h)),
   ]);
 }
@@ -101,14 +108,13 @@ function oneOffRow(x) {
   const title = (cat ? store.categoryName(cat) : '—') + (x.note ? ' · ' + x.note : '');
   const future = x.date > dateISO();
   const hidden = future && store.plannedHiddenRule(x);
-  const sign = x.type === 'income' ? '+' : '−';
   return el('.trx-row.rec-row', { role: 'button', tabindex: '0', onClick: () => openTransactionForm(x) }, [
     el('.trx-icon-wrap', {}, [catIcon(cat, 'trx-icon')]),
     el('.trx-main', {}, [
       el('.trx-title', { text: title }),
       el('.trx-note', { text: formatDate(x.date, { day: 'numeric', month: 'long' }) + (hidden ? ' · ' + t('rec_hidden') : '') }),
     ]),
-    el('.trx-amount' + (x.type === 'income' ? '.income' : ''), { text: sign + money(Number(x.amount) || 0, x.currency) }),
+    amountCell(x.type, x),
     future ? eyeBtn(hidden, (h) => store.setPlannedHidden(x.id, h)) : null,
   ]);
 }
@@ -121,6 +127,11 @@ export function openSeriesForm(existing) {
     type: 'expense', amount: '', currency: cur0, categoryId: null, note: '',
     period: 'month', nextDate: dateISO(), paused: false,
   };
+  // Надбавка «Карта» — видна строкой под суммой, как в форме операции.
+  const hint = cardHint(() => {
+    const currency = model.currency || base;
+    return { type: model.type, amount: parseFloat(model.amount) || 0, currency, rate: store.rateToBase(currency) || 1, note: model.note };
+  });
   const body = el('.form');
 
   const typeSeg = segmented([
@@ -130,6 +141,7 @@ export function openSeriesForm(existing) {
     model.type = v;
     if (model.categoryId && !store.categoriesByType(v).some((c) => c.id === model.categoryId)) model.categoryId = null;
     picker.setType(v);
+    hint.render();
   });
 
   const sym = (c) => (CURRENCIES[c] && CURRENCIES[c].symbol) || c;
@@ -138,6 +150,7 @@ export function openSeriesForm(existing) {
   amountInput.addEventListener('input', () => {
     amountInput.value = amountInput.value.replace(/[^\d.,]/g, '').replace(',', '.');
     model.amount = amountInput.value;
+    hint.render();
   });
 
   // Категории — карусель по 8, как на главном, с «+» в свободных ячейках.
@@ -206,10 +219,10 @@ export function openSeriesForm(existing) {
 
   const currencySelect = el('select.select', {}, Object.keys(CURRENCIES).map((code) =>
     el('option', { value: code, selected: code === (model.currency || base) }, `${code} ${CURRENCIES[code].symbol}`)));
-  currencySelect.addEventListener('change', () => { model.currency = currencySelect.value; amountCur.textContent = sym(model.currency); });
+  currencySelect.addEventListener('change', () => { model.currency = currencySelect.value; amountCur.textContent = sym(model.currency); hint.render(); });
 
   const noteInput = el('input.select', { type: 'text', placeholder: t('rec_note_ph'), value: model.note || '' });
-  noteInput.addEventListener('input', () => { model.note = noteInput.value; });
+  noteInput.addEventListener('input', () => { model.note = noteInput.value; hint.render(); });
 
   const pauseToggle = toggle(!!model.paused, (v) => { model.paused = v; });
 
@@ -218,7 +231,7 @@ export function openSeriesForm(existing) {
 
   body.append(
     ...(existing ? [] : [field(t('type'), typeSeg).row]),
-    el('.amount-wrap', {}, [amountInput, amountCur]),
+    el('.amount-wrap', {}, [amountInput, amountCur, hint.node]),
     field(t('category'), picker.el).row,
     field(t('rec_repeat'), el('div', {}, [periodChips, ruleText])).row,
     field(t('rec_next_date'), dateInput).row,

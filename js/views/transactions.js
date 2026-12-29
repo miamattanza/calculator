@@ -60,6 +60,32 @@ async function askSeriesDelete(trx) {
   ]);
 }
 
+// ---- Надбавка «Карта» (см. store.cardFor) ----
+const pctText = (v) => v.toLocaleString(locale(), { maximumFractionDigits: 2 }) + '%';
+// Что прибавляется: «3%» или «50 ₽».
+export const feeText = (card, currency) => (card.pct ? pctText(card.pct) : money(card.add, currency));
+// «1 000 ₽ + 3%» — сколько ввели и что прибавлено. Одним куском (неразрывные
+// пробелы); в арабском знак \u200f держит порядок «справа налево» после валюты.
+export const cardText = ({ card, currency }) => (money(card.base, currency)
+  + (document.documentElement.dir === 'rtl' ? '\u200f' : '') + ' + ' + feeText(card, currency)).replace(/ /g, '\u00a0');
+// Под суммой в формах: «Карта: +3% = 1 030 ₽», пока в комментарии есть слово.
+// draft() — что сейчас в форме (amount — введённая сумма), prev — запись до правки.
+export function cardHint(draft, prev = null) {
+  const node = el('.fee-line');
+  const render = () => {
+    const x = draft(), card = store.cardFor(x, prev);
+    node.textContent = card ? t('card_line', { v: `\u2066+${feeText(card, x.currency)} = ${money(store.cardTotal(card, x.currency), x.currency)}\u2069` }) : '';
+  };
+  render();
+  return { node, render };
+}
+// Надбавка появилась или снята — сумма в строке истории коротко подсвечивается.
+// Без сообщения внизу: оно закрывало бы как раз эту строку.
+function cardPulse(was, trx) {
+  if (!!was === !!trx.card) return;
+  document.querySelectorAll(`[data-trx-id="${trx.id}"] .trx-amount`).forEach((n) => n.classList.add('fee-pop'));
+}
+
 // ---- Форма операции (переиспользуемая) ----
 
 // Ближайшая дата серии после iso, не раньше сегодняшней (включив повтор у
@@ -74,10 +100,13 @@ export function openTransactionForm(existing, opts = {}) {
   let afterDate = () => {};   // перерисовка блока «Повторять» при смене даты
   const base = store.baseCurrency();
   const startCur = store.currentCurrency();
-  const model = existing ? { ...existing } : {
+  // Сумма в форме — как её ввели; надбавка «Карта» видна строкой ниже.
+  const model = existing ? { ...existing, amount: store.typedAmount(existing) } : {
     type: 'expense', amount: '', currency: startCur, rate: store.rateToBase(startCur) || 1,
     categoryId: null, date: dateISO(), note: '',
   };
+  const rateNow = () => (model.currency === base ? 1 : parseFloat(model.rate) || store.rateToBase(model.currency) || 1);
+  const hint = cardHint(() => ({ type: model.type, amount: parseFloat(model.amount) || 0, currency: model.currency, rate: rateNow(), note: model.note }), existing);
 
   const body = el('.form');
 
@@ -89,6 +118,7 @@ export function openTransactionForm(existing, opts = {}) {
     model.type = v;
     if (model.categoryId && !store.categoriesByType(v).some((c) => c.id === model.categoryId)) model.categoryId = null;
     picker.setType(v);
+    hint.render();
   });
 
   // Сумма
@@ -107,6 +137,7 @@ export function openTransactionForm(existing, opts = {}) {
       try { amountInput.setSelectionRange(left, left); } catch (e) {}
     }
     model.amount = amountInput.value;
+    hint.render();
   });
   // Курсор в поле суммы — как на iPhone, но точнее: короткий тап — курсор в
   // конец числа (и клавиатура); долгое касание (≈0,35 с) — курсор ровно под
@@ -161,6 +192,7 @@ export function openTransactionForm(existing, opts = {}) {
     model.rate = code === base ? 1 : store.rateToBase(code);
     rateField.input.value = code === base ? 1 : roundRate(model.rate);
     syncRateVisibility();
+    hint.render();
   };
   currencySelect.addEventListener('change', async () => {
     const code = currencySelect.value;
@@ -278,7 +310,7 @@ export function openTransactionForm(existing, opts = {}) {
 
   // Заметка
   const noteInput = el('input.select', { type: 'text', placeholder: t('note_ph'), value: model.note });
-  noteInput.addEventListener('input', () => { model.note = noteInput.value; });
+  noteInput.addEventListener('input', () => { model.note = noteInput.value; hint.render(); });
 
   const error = el('.form-error');
 
@@ -292,7 +324,7 @@ export function openTransactionForm(existing, opts = {}) {
     // он берётся из конвертера автоматически.
     field(t('date'), dateControl).row,
     repBox,
-    el('.amount-wrap', {}, [amountInput, amountCur]),
+    el('.amount-wrap', {}, [amountInput, amountCur, hint.node]),
     field(t('category'), picker.el).row,
     field(t('currency'), currencySelect).row,
     field(t('note'), noteInput).row,
@@ -344,6 +376,7 @@ export function openTransactionForm(existing, opts = {}) {
       await store.removeSeries(series0.id, { keepTrxId: saved.id });
     }
     modal.close();
+    cardPulse(existing && existing.card, saved);
   });
 
   setTimeout(() => amountInput.focus(), 300);
@@ -2145,6 +2178,10 @@ export function trxAmountNode(trx, opts = {}) {
     mainVal = Number(trx.amount) || 0;
     if (trx.currency !== base) subText = money(baseVal, base);
   }
+  // «Карта»: крупно — полная сумма, мелко — из чего она: «1 000 ₽ + 3%», а в
+  // другой валюте — вместе с пересчётом (от сотни — без копеек): «150 000 Rp +
+  // 3% = 850 ₽». Длинное переносится перед «=», чтобы название не сжималось.
+  if (trx.card) subText = cardText(trx) + (subText ? ' =\u00a0' + money(baseVal >= 100 ? Math.round(baseVal) : baseVal, base) : '');
   if (mark) {
     // Вычитание в своей валюте — с копейками, как записано; остальное — до целых.
     const round = mark.minus && trx.currency === base ? (v) => Math.round(v * 100) / 100 : (v) => Math.round(v);
@@ -2298,7 +2335,7 @@ export function wrapSwipeRow(content, trx) {
   // тапом по другой строке или Enter) — отдельная кнопка-галочка не нужна.
   const commitNote = () => {
     const v = noteInput.value.trim();
-    if (v !== (trx.note || '')) store.saveTransaction({ id: trx.id, note: v });
+    if (v !== (trx.note || '')) store.saveTransaction({ id: trx.id, note: v }).then((x) => cardPulse(trx.card, x));
   };
   const closeFn = () => { openState = 0; anim(EASE); place(0); if (document.activeElement === noteInput) noteInput.blur(); commitNote(); if (closeOpenSwipe === closeFn) closeOpenSwipe = null; };
   const openDel = () => { if (closeOpenSwipe && closeOpenSwipe !== closeFn) closeOpenSwipe(); openState = -1; anim(SPRING); place(-DEL_W); closeOpenSwipe = closeFn; };

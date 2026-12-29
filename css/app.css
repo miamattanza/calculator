@@ -643,6 +643,7 @@ body.content-scrolled #header { box-shadow: var(--header-shadow-up); }
 .trx-amount-main.income { color: var(--green); }
 .trx-amount-main.expense { color: var(--text); }
 .trx-amount-orig { font-size: 12px; color: var(--text-3); }
+.trx-amount:not(.split) .trx-amount-orig { min-width: min-content; max-width: calc(100vw - 222px); margin-inline-start: auto; }   /* названию — не меньше 100 px */
 
 /* ---- Пустые состояния ---- */
 .empty { text-align: center; padding: 60px 20px; }
@@ -1898,3 +1899,22 @@ button.avg-card:active { opacity: .85; }
 .mark .trx-group { box-shadow: 0 0 0 .5px var(--sep), var(--shadow); }
 .mark .trx-row:active { background: none; }
 .mark-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; margin: 0 2px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 14px; font-weight: 800; line-height: 1; vertical-align: middle; }
+/* «Карта»: строка под суммой в формах — в промежутке, чтобы форма не прыгала,
+   когда слово появляется в комментарии. */
+.amount-wrap { position: relative; }
+.fee-line { position: absolute; inset-inline: 0; top: calc(100% - 8px); text-align: center; font-size: 14px; font-weight: 600; line-height: 18px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.nav-sub { margin-top: 1px; font-size: 13px; color: var(--text-3); }
+.fee-form .trx-group { box-shadow: 0 0 0 .5px var(--sep), var(--shadow); }
+.fee-form .trx-row:active { background: none; }
+.fee-form .setting-hint { padding: 0; }
+.fee-row { display: flex; gap: 10px; }
+.fee-num { flex: 1; min-width: 0; font-size: 22px; font-weight: 700; text-align: center; }
+.fee-row .segmented { flex: 1; border-radius: 10px; }
+.fee-row .seg { min-width: 44px; font-size: 17px; border-radius: 8px; }
+/* Сумма, к которой только что прибавилась (или снялась) надбавка. */
+.trx-amount.fee-pop { animation: feePop .5s ease-out; transform-origin: right center; }
+[dir="rtl"] .trx-amount.fee-pop { transform-origin: left center; }
+.trx-amount.fee-pop > * { animation: feeTint 1.6s ease-out; }
+@keyframes feePop { 40% { transform: scale(1.12); } }
+@keyframes feeTint { 0%, 60% { color: var(--accent); } }
+@media (prefers-reduced-motion: reduce) { .trx-amount.fee-pop { animation: none; } }

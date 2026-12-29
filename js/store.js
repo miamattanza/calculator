@@ -4,7 +4,7 @@
 // на облачную синхронизацию (iCloud): меняется только db-слой.
 
 import { db } from './db.js';
-import { setLang, t } from './i18n.js';
+import { setLang, getLang, t } from './i18n.js';
 import { dateISO, monthKey, addDays, daysBetween, locale, CURRENCIES } from './format.js';
 import {
   DEFAULT_CATEGORIES, DEFAULT_SETTINGS, DEFAULT_TILE_MAP, PALETTE_V2_MAP, PALETTE_V3_MAP, OLD_DEFAULT_COLORS, makeCategory,
@@ -536,6 +536,8 @@ export async function saveTransaction(data) {
         amount: data.amount != null ? Number(data.amount) : existing.amount,
         rate: data.rate != null ? Number(data.rate) : existing.rate }
     : makeTransaction(data);
+  // В data.amount — сумма, как её ввели; надбавка «Карта» прибавляется к ней.
+  putAmount(trx, existing && data.amount == null ? typedAmount(existing) : trx.amount, existing);
   // Операция на будущую дату — «запланированная»: видна в истории
   // полупрозрачной, но в баланс, итоги и лимиты не входит, пока в её день
   // пользователь не подтвердит её («Записать»). Пересчитываем, только когда
@@ -574,6 +576,79 @@ export async function deleteTransaction(id) {
   emit();
 }
 
+// ---- «Карта»: надбавка к расходу по слову в комментарии ----------------------
+// Настройка cardFee: { on, kind: 'pct' | 'sum', value, cur }. Если в комментарии
+// расхода есть слово «карта», процент или сумма прибавляются к самой записи —
+// баланс, лимиты и аналитика видят уже полную сумму. В операции остаётся card:
+// { base — сколько ввели, pct | add — что прибавлено (add — в валюте операции) },
+// поэтому при правке надбавка считается от введённой суммы и не удваивается, а
+// без слова возвращается прежняя сумма.
+const CARD_WORDS = {
+  ru: 'карт(?:а|ы|е|у|ой|ою)', en: 'card', it: 'carta', id: 'kartu', es: 'tarjeta', fr: 'carte',
+  ar: '(?:[بو]|لل)?(?:ال)?بطاقة',
+};
+// Это не оплата картой: «без карты», «сим-карта», «карта памяти».
+const NOT_CARD_BEFORE = /(?:^|[^\p{L}])(?:без|не|сим|sim|sd|no|not|without|gift|memory|senza|sin|sans|tanpa|بدون)\s+$|\p{L}-$/iu;
+const NOT_CARD_AFTER = /^\s+(?:памяти|сим|sim|sd|regalo|igienica|cadeau|postale|nama|perdana)(?!\p{L})|^-\p{L}/iu;
+// Есть ли в комментарии слово «карта» (на языке приложения; any — на любом).
+export function hasCardWord(note, any = false) {
+  const n = String(note || '');
+  const words = any ? Object.values(CARD_WORDS).join('|') : CARD_WORDS[getLang()] || CARD_WORDS.ru;
+  for (const m of n.matchAll(new RegExp(`(^|[^\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'giu'))) {
+    if (!NOT_CARD_BEFORE.test(n.slice(0, m.index + m[1].length)) && !NOT_CARD_AFTER.test(n.slice(m.index + m[0].length))) return true;
+  }
+  return false;
+}
+
+export function cardFee() {
+  const c = state.settings.cardFee || {};
+  return { on: !!c.on && Number(c.value) > 0, kind: c.kind === 'sum' ? 'sum' : 'pct', value: Number(c.value) || 0, cur: c.cur || state.settings.baseCurrency };
+}
+
+// Копейки — там, где они в ходу; рупии, сумы, иены — целыми.
+const WHOLE_CUR = new Set(['IDR', 'UZS', 'JPY', 'KRW', 'VND', 'KZT', 'AMD', 'RSD']);
+const roundFee = (v, cur) => (WHOLE_CUR.has(cur) ? Math.round(v) : Math.round(v * 100) / 100);
+
+// Надбавка fee для суммы x.amount (введённой) в валюте x.currency с курсом x.rate.
+export function cardBy(fee, x) {
+  const base = Number(x.amount) || 0;
+  if (fee.kind === 'pct') return { base, pct: fee.value };
+  const toBase = fee.cur === x.currency ? null : rateToBase(fee.cur);
+  if (fee.cur !== x.currency && !toBase) return null;            // курс неизвестен
+  return { base, add: roundFee(toBase ? fee.value * toBase / (Number(x.rate) || 1) : fee.value, x.currency) };
+}
+// Полагается ли надбавка записи x (x.amount — введённая сумма). prev — эта же
+// запись до правки: её надбавка уже зафиксирована и от настройки не зависит, а
+// запись, сделанная раньше без надбавки, сама не меняется.
+export function cardFor(x, prev = null) {
+  if (x.type !== 'expense' || !(Number(x.amount) > 0)) return null;
+  const was = prev && prev.card;
+  if (was) {
+    if (!hasCardWord(x.note, true)) return null;
+    if (was.pct) return { base: Number(x.amount), pct: was.pct };
+    const k = x.currency === prev.currency ? 1 : (Number(prev.rate) || 1) / (Number(x.rate) || 1);
+    return { base: Number(x.amount), add: roundFee(was.add * k, x.currency) };
+  }
+  const fee = cardFee();
+  if (!fee.on || !hasCardWord(x.note) || (prev && prev.type === 'expense' && hasCardWord(prev.note))) return null;
+  return cardBy(fee, x);
+}
+// Сумма вместе с надбавкой.
+export function cardTotal(card, currency) {
+  const add = card.pct ? roundFee(card.base * card.pct / 100, currency) : card.add;
+  return Math.round((card.base + add) * 100) / 100;
+}
+// Сколько ввели — без надбавки (в формах правки показываем именно это).
+export function typedAmount(trx) { return trx.card ? trx.card.base : Number(trx.amount) || 0; }
+// Записать в операцию введённую сумму и надбавку к ней, если она полагается.
+function putAmount(trx, typed, prev = null) {
+  trx.amount = Number(typed);
+  delete trx.card;
+  const card = cardFor(trx, prev);
+  if (card) { trx.card = card; trx.amount = cardTotal(card, trx.currency); }
+  return trx;
+}
+
 // ---- Сплит (кнопка «½»): что в комментарии меняет вашу долю -------------------
 // Просто число делит сумму на людей: «3», «(2)», «обед, 3», «/3», «1/3», «⅓».
 // Число с минусом вычитается из суммы: «-600», «обед - 600», «-300 -200».
@@ -588,6 +663,7 @@ export function splitMark(trx) {
   const n = String((trx && trx.note) || '');
   if (!/[\d½⅓¼⅕⅙⅐⅛⅑⅒]/.test(n)) return null;
   const amount = Number(trx.amount) || 0;
+  const own = (v) => v === amount || (!!trx.card && v === trx.card.base);   // сама сумма, записанная в тексте
   const nums = [...n.matchAll(NOTE_NUMBER)].map((m) => ({
     text: m[0], value: noteValue(m[0]), end: m.index + m[0].length, before: n.slice(0, m.index), after: n.slice(m.index + m[0].length),
   }));
@@ -600,14 +676,14 @@ export function splitMark(trx) {
       && (!/^\p{L}/u.test(x.after) || isMoney(x.after))                    // «-600р» — да, «-2шт» — нет
       && !(/^\d{1,2}\.\d{1,2}$/.test(x.text) && /\s$/.test(x.before));     // «билеты - 15.12» — дата
     if (counts) minus += x.value;
-    chained = counts || x.value === amount;                                // «-300-200», «1000-600»
+    chained = counts || own(x.value);                                      // «-300-200», «1000-600»
   }
   if (minus > 0 && minus <= amount) return { minus };
 
   // 2. С чертой — разделить: «/3», «1/3», «1000/4» (1000 — сама сумма). «25/12» — дата.
   for (const m of n.matchAll(/[\/÷]\s*(\d{1,3})(?!\d|[.,:\/]\d)/g)) {
     const left = nums.find((x) => x.end === m.index), d = Number(m[1]);
-    if ((!left || left.value === 1 || left.value === amount) && d >= 2 && d <= 100) return { div: d };
+    if ((!left || left.value === 1 || own(left.value)) && d >= 2 && d <= 100) return { div: d };
   }
   const fr = n.match(/(?:^|\D)([½⅓¼⅕⅙⅐⅛⅑⅒])(.*)/su);
   if (fr && !isQuantity(fr[2])) return { div: SPLIT_FRAC[fr[1]] };
@@ -1045,6 +1121,7 @@ export async function syncSeries({ silent = false } = {}) {
         const rate = cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
         const trx = makeTransaction({ type: sr.type, amount: sr.amount, currency: cur, rate, categoryId: sr.categoryId, date, note: sr.note || '' });
         trx.pending = true; trx.seriesId = sr.id;
+        putAmount(trx, sr.amount);   // слово «карта» в комментарии платежа — с надбавкой
         await db.put('transactions', trx);
         state.transactions.push(trx);
         changed = true;
@@ -1097,7 +1174,9 @@ export async function saveSeries(data, { keepTrxId = null } = {}) {
   else if (prev) {
     for (const x of seriesPending(sr.id)) {
       if (x.id === keepTrxId) continue;
-      x.amount = sr.amount; x.categoryId = sr.categoryId; x.note = sr.note || ''; x.currency = sr.currency || x.currency;
+      x.categoryId = sr.categoryId; x.note = sr.note || '';
+      if (sr.currency && sr.currency !== x.currency) { x.currency = sr.currency; x.rate = seriesRate(sr); }
+      putAmount(x, sr.amount);
       await db.put('transactions', x);
     }
   }
@@ -1138,7 +1217,7 @@ export async function makeSeriesFromTrx(trx, period = 'month') {
     next = stepSeriesDate(next, period, trx.date);
   }
   const sr = await saveSeries({
-    type: trx.type, categoryId: trx.categoryId, amount: trx.amount, currency: trx.currency, rate: trx.rate,
+    type: trx.type, categoryId: trx.categoryId, amount: typedAmount(trx), currency: trx.currency, rate: trx.rate,
     note: trx.note || '', period, anchor: trx.date, nextDate: next, paused: false,
   });
   for (const y of [state.transactions.find((z) => z.id === trx.id), ...already]) {
@@ -1188,9 +1267,7 @@ export function seriesMonthly(type) {
   for (const sr of seriesList()) {
     if (sr.paused || sr.type !== type || seriesEnded(sr)) continue;
     if (seriesLimited(sr) && !(Number(sr.left) > 0)) continue;   // впереди новых платежей нет
-    const cur = sr.currency || state.settings.baseCurrency;
-    const rate = cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
-    sum += (Number(sr.amount) || 0) * rate * (k[sr.period] || 1);
+    sum += seriesSum(sr).amount * seriesRate(sr) * (k[sr.period] || 1);
   }
   return sum;
 }
@@ -1387,6 +1464,11 @@ function seriesRate(sr) {
   const cur = sr.currency || state.settings.baseCurrency;
   return cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
 }
+// Следующий платёж серии: { amount, currency, card } — с надбавкой «Карта», если
+// она включена и в комментарии платежа есть слово.
+export function seriesSum(sr) {
+  return putAmount({ type: sr.type, currency: sr.currency || state.settings.baseCurrency, rate: seriesRate(sr), note: sr.note || '' }, Number(sr.amount) || 0);
+}
 
 // Будущие (ещё не проведённые) платежи до toISO включительно:
 //  — запланированные операции, ждущие подтверждения (разовые и уже созданные
@@ -1408,7 +1490,7 @@ export function scheduledFlows(toISO, { seriesOnly = false } = {}) {
   for (const sr of seriesList()) {
     if (sr.paused || !sr.nextDate) continue;
     if (!state.categories.some((c) => c.id === sr.categoryId)) continue;
-    const amt = (Number(sr.amount) || 0) * seriesRate(sr);
+    const amt = seriesSum(sr).amount * seriesRate(sr);
     const cap = seriesLimited(sr) ? Math.max(0, Number(sr.left) || 0) : Infinity;
     let d = sr.nextDate, guard = 0, n = 0;
     while (d <= toISO && n < cap && guard++ < 2000) { add(sr.type, amt, d, { series: sr }); n++; d = stepSeriesDate(d, sr.period, sr.anchor); }
