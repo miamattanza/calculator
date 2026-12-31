@@ -3,9 +3,10 @@
 
 import * as store from '../store.js';
 import { t, availableLangs, LANG_NAMES } from '../i18n.js';
-import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, rowCols, swipeDeleteRow, fromTouch, segmented } from '../dom.js';
+import { el, clear, sheet, field, toast, confirmDialog, choiceDialog, toggle, catIcon, swipeDeleteRow, fromTouch, segmented } from '../dom.js';
 import { playReminderSound, trxAmountNode } from './transactions.js';
-import { CURRENCIES, currencyFlag, formatDate, dateISO, money, locale } from '../format.js';
+import { cardExamples } from './cards.js';
+import { CURRENCIES, currencyFlag, formatDate, dateISO, money } from '../format.js';
 import { updateRates, ensureRate, preciseRate, localCurrency } from '../rates.js';
 import { APP_VERSION } from '../models.js';
 import { iconByKey, iconsByType } from '../icons.js';
@@ -197,28 +198,11 @@ export function renderSettings(root, rerenderApp) {
   root.appendChild(el('.group-caption', { text: t('pending_rem') }));
   root.appendChild(pendingGroup);
 
-  // «Карта»: включили — сразу окно с тарифом (закрыли без него — выключается
-  // обратно). Нажатие на название — то же окно, чтобы поменять тариф.
-  const fee = store.cardFee();
-  const askFee = () => openCardFee((saved) => { if (!saved) cardToggle.querySelector('input').checked = store.cardFee().on; });
-  const cardToggle = toggle(fee.on, (on) => {
-    if (on) askFee();
-    else store.setSetting('cardFee', { ...s.cardFee, on: false });
-  });
-  const cardRow = el('.nav-row', {}, [
-    el('.nav-icon', { text: '💳' }),
-    el('.nav-label', { role: 'button', tabindex: '0', onClick: askFee }, [
-      el('div', { text: t('card_t') }),
-      el('.nav-sub', { text: fee.on ? feeRule(fee) : t('card_row_off') }),
-    ]),
-    cardToggle,
-  ]);
-
   // Категории
   root.appendChild(el('.settings-group', {}, [
     navRow('🏷', t('categories_manage'), () => openCategoriesManager()),
     navRow('💬', t('marks_title'), () => openNoteMarks()),
-    cardRow,
+    navRow('💳', t('tab_cards'), () => document.dispatchEvent(new CustomEvent('go-section', { detail: 'cards' }))),
     navRow('❓', t('ob_start'), () => startOnboarding()),
   ]));
 
@@ -430,7 +414,7 @@ function openNoteMarks() {
     el('.mark-text', { text }),
     rows ? el('.trx-group', {}, rows) : null,
   ]);
-  const fee = store.cardFee();
+  const cards = store.cards().filter((c) => c.on);
   // «Включается кнопкой ½ над историей»: на месте {b} — сама кнопка в тексте.
   const [onBefore, onAfter] = t('mark_split_on').split('{b}');
   sheet(t('marks_title'), el('.form.marks', {}, [
@@ -439,125 +423,10 @@ function openNoteMarks() {
     mark(['-600'], 'mark_minus_t', t('mark_minus_d'), [row(1, 1000, t('mark_minus_ex'))]),
     el('.mark-text', {}, [onBefore, el('span.mark-btn', { text: '½' }), onAfter]),
     el('.mark-text', { text: t('mark_split_sum', { sum: t('split_others', { sum: money(Math.round(others), base) }) }) }),
-    fee.on
-      ? mark([t('card_w')], 'mark_card_t', t('mark_card_d', { v: feeRule(fee) }), cardExamples(fee).slice(0, 1))
-      : mark([t('card_w')], 'mark_card_t', t('mark_card_off')),
+    cards.length
+      ? mark(cards.map((c) => c.name), 'mark_card_t', t('mark_card_d'), cards.map((c) => cardExamples(c)[0]))
+      : mark(['💳'], 'mark_card_t', t('mark_card_off')),
   ]));
-}
-
-// ---- «Карта»: комиссия банка по слову в комментарии ----
-// Готовые тарифы банков — заполняют окно одним нажатием. ANOR BLACK Mastercard:
-// тарифы Анорбанка для физических лиц от 24.04.2026, оплата за рубежом — до 50 $
-// включительно 0,50 $, свыше — 0,5% от суммы; карта в сумах.
-const CARD_PRESETS = [
-  { name: 'ANOR BLACK', cur: 'UZS', tcur: 'USD', limit: 50, low: { v: 0.5, pct: false }, high: { v: 0.5, pct: true } },
-];
-
-// «0,5 $» или «0,5%».
-const feeRate = (r, cur) => (r.pct ? r.v.toLocaleString(locale(), { maximumFractionDigits: 2 }) + '%' : money(r.v, cur));
-// Тариф одной строкой: «0,5 $, свыше 50 $ — 0,5%» или «3% с каждой покупки».
-const feeRule = (fee) => (fee.high
-  ? t('card_two', { a: feeRate(fee.low, fee.tcur), lim: money(fee.limit, fee.tcur), b: feeRate(fee.high, fee.tcur) })
-  : t('card_each', { v: feeRate(fee.low, fee.tcur) }));
-
-// Примеры строками истории в текущей валюте: покупка до порога («обед, карта») и,
-// если ставок две, — свыше него. Суммы — круглые: пятая часть порога и два порога.
-function cardExamples(fee) {
-  const cur = store.currentCurrency(), rate = store.rateToBase(cur) || 1, rt = store.rateToBase(fee.tcur);
-  const round = (v) => { const p = 10 ** Math.floor(Math.log10(v)); return Math.round(v / p) * p; };
-  const cats = store.categoriesByType('expense');
-  return [[0.2, 1, t('card_ex')], [2, 6, t('card_w')]].slice(0, fee.high ? 2 : 1).map(([k, i, note]) => {
-    const cat = cats[i] || cats[0];
-    const trx = store.putAmount({ type: 'expense', currency: cur, rate }, rt ? round(fee.limit * k * rt / rate) : 1000, null, fee);
-    return el('.trx-row', {}, [
-      cat ? catIcon(cat, 'trx-icon') : null,
-      el('.trx-main', {}, [el('.trx-title', { text: cat ? store.categoryName(cat) : '—' }), el('.trx-note', { text: note })]),
-      trxAmountNode(trx),
-    ]);
-  });
-}
-
-// Окно «Карта»: валюта карты, валюта тарифа и две ставки — до порога и свыше.
-// Вторая пустая — ставка одна, на любую покупку. Сохранили — комиссия включена.
-// onDone(сохранено).
-function openCardFee(onDone = () => {}) {
-  const fee = store.cardFee(), point = (1.5).toLocaleString(locale()).includes(',') ? ',' : '.';
-  let saved = false;
-  const curSelect = (key) => {
-    const node = el('select.select', { 'aria-label': t(key === 'cur' ? 'card_cur' : 'card_tcur') }, Object.keys(CURRENCIES).map((c) =>
-      el('option', { value: c, selected: c === fee[key] }, `${c} ${sym(c)}`)));
-    node.addEventListener('change', () => { fee[key] = node.value; drawRates(); });
-    return node;
-  };
-  const cur = curSelect('cur'), tcur = curSelect('tcur');
-  // Поле с числом: «0,5» и «0.5» — одно и то же; пустое — null.
-  const num = (value, label, onValue, holder = '') => {
-    const node = el('input.select.fee-num', { type: 'text', inputmode: 'decimal', placeholder: holder, 'aria-label': label, value: value == null ? '' : String(value).replace('.', point) });
-    node.addEventListener('input', () => {
-      const v = node.value.replace(/[^\d.,]/g, '');
-      if (v !== node.value) node.value = v;
-      fit();
-      onValue(v === '' ? null : parseFloat(v.replace(',', '.')) || 0);
-      update();
-    });
-    const fit = () => node.classList.toggle('long', node.value.length > 5);   // порог в сумах: 600 000
-    fit();
-    return node;
-  };
-  const upto = el('.fee-when'), rates = el('.fee-table'), presets = el('.fee-presets'), example = el('.trx-group'), err = el('.form-error');
-  // Ставка: число и в чём оно — в валюте тарифа или в процентах.
-  const rate = (key, label) => {
-    const r = fee[key] || { v: null, pct: true };
-    return [
-      num(key === 'low' ? r.v || null : r.v, label, (v) => { r.v = v || 0; fee[key] = v == null && key === 'high' ? null : r; }, key === 'low' ? '0' : ''),
-      segmented([{ value: false, label: sym(fee.tcur) }, { value: true, label: '%' }], r.pct, (pct) => { r.pct = pct; update(); }),
-    ];
-  };
-  // Меняется на ходу, пока вводят: первая строка («До 50 $» или «Любая покупка»),
-  // примеры и отметка готового тарифа.
-  function update() {
-    upto.textContent = fee.high ? t('card_upto', { sum: money(fee.limit, fee.tcur) }) : t('card_any');
-    rates.classList.toggle('single', !fee.high);
-    err.textContent = store.rateToBase(fee.tcur) && store.rateToBase(fee.cur) ? '' : t('rate_unknown');
-    clear(example); example.append(...cardExamples(fee));
-    presets.querySelectorAll('.rec-chip').forEach((b, i) => {
-      const { name, ...p } = CARD_PRESETS[i];
-      b.classList.toggle('on', Object.keys(p).every((k) => JSON.stringify(p[k]) === JSON.stringify(fee[k])));
-    });
-  }
-  function drawRates() {
-    clear(rates);
-    rates.append(
-      el('.fee-row', {}, [upto, ...rate('low', t('card_fee_t'))]),
-      el('.fee-row', {}, [
-        el('.fee-when', {}, [
-          el('span', { text: t('card_over') }),
-          el('.fee-limit', {}, [num(fee.limit, t('card_over'), (v) => { fee.limit = v || 50; }), el('span', { text: sym(fee.tcur) })]),
-        ]),
-        ...rate('high', `${t('card_over')} ${money(fee.limit, fee.tcur)}`),
-      ]));
-    update();
-  }
-  presets.append(el('span', { text: t('card_preset') }), ...CARD_PRESETS.map(({ name, ...p }) => el('button.rec-chip', {
-    type: 'button', text: name, onClick: () => { Object.assign(fee, JSON.parse(JSON.stringify(p))); cur.value = fee.cur; tcur.value = fee.tcur; drawRates(); },
-  })));
-  const save = async () => {
-    const all = [fee.low, fee.high].filter(Boolean);
-    if (!all.some((r) => r.v > 0) || all.some((r) => r.pct && r.v > 100)) { err.textContent = t('card_err'); return; }
-    saved = true;
-    modal.close();
-    await store.setSetting('cardFee', { on: true, cur: fee.cur, tcur: fee.tcur, limit: fee.limit, low: fee.low, high: fee.high });
-  };
-  drawRates();
-  const modal = sheet(t('card_t'), el('.form.fee-form', {}, [
-    el('.mark-text', { text: t('card_d') }),
-    presets,
-    rowCols(field(t('card_cur'), cur).row, field(t('card_tcur'), tcur).row),
-    el('.field', {}, [el('.field-label', { text: t('card_fee_t') }), rates, el('.fee-one', { text: t('card_one') })]),
-    example, err,
-    el('button.btn-primary', { type: 'button', text: t('save'), onClick: save }),
-    el('.setting-hint', { text: t('card_hint') }),
-  ]), { onClose: () => onDone(saved) });
 }
 
 export function openCategoryEditor(existing, onDone = () => {}, presetType, presetSlot) {

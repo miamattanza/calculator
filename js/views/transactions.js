@@ -60,7 +60,7 @@ async function askSeriesDelete(trx) {
   ]);
 }
 
-// ---- Комиссия карты (см. store.cardFee) ----
+// ---- Комиссия карты (см. store.cards) ----
 // «150 000 Rp + 6 150 сум» — сколько ввели и комиссия в валюте карты; '' — комиссии
 // нет. Перенести можно только перед «+» (остальные пробелы неразрывные); в арабском
 // знак \u200f держит порядок «справа налево» после валюты.
@@ -68,21 +68,22 @@ export const cardText = (trx) => {
   const c = store.cardPart(trx), rtl = document.documentElement.dir === 'rtl' ? '\u200f' : '';
   return c ? `${money(trx.card.base, trx.currency)}${rtl} + ${money(c.sum, c.cur)}`.replace(/ (?!\+)/g, '\u00a0') : '';
 };
-// Под суммой в формах: «Карта: +6 150 сум = 158 200 Rp», пока в комментарии слово.
+// Под суммой в формах: «Сбер: +50 ₽ = 1 050 ₽», пока в комментарии имя карты.
 // draft() — что сейчас в форме (amount — введённая сумма), prev — запись до правки.
 export function cardHint(draft, prev = null) {
   const node = el('.fee-line');
   const render = () => {
     const d = draft(), x = store.putAmount(d, d.amount, prev), c = store.cardPart(x);
-    node.textContent = c ? t('card_line', { v: `\u2066+${money(c.sum, c.cur)} = ${money(x.amount, x.currency)}\u2069` }) : '';
+    node.textContent = c ? t('card_line', { card: x.card.name || t('card_t'), v: `\u2066+${money(c.sum, c.cur)} = ${money(x.amount, x.currency)}\u2069` }) : '';
   };
   render();
   return { node, render };
 }
-// Комиссия появилась или снята — сумма в строке истории коротко подсвечивается.
-// Без сообщения внизу: оно закрывало бы как раз эту строку.
+// Комиссия появилась, снята или теперь по другой карте — сумма в строке истории
+// коротко подсвечивается. Без сообщения внизу: оно закрывало бы как раз эту строку.
 function cardPulse(prev, trx) {
-  if (!store.cardPart(prev) === !store.cardPart(trx)) return;
+  const from = (x) => (store.cardPart(x) ? x.card.name || '—' : '');
+  if (from(prev) === from(trx)) return;
   document.querySelectorAll(`[data-trx-id="${trx.id}"] .trx-amount`).forEach((n) => n.classList.add('fee-pop'));
 }
 

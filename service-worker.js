@@ -1,7 +1,7 @@
 // service-worker.js — офлайн-кэш «оболочки приложения».
 // При обновлении кода увеличивайте CACHE_VERSION, чтобы обновить кэш.
 
-const CACHE_VERSION = 'fintracker-v203';
+const CACHE_VERSION = 'fintracker-v204';
 // Текст напоминания «Копить вместе» (приложение кладёт его сюда на своём
 // языке; сервер присылает пустой push и текста не знает).
 const NOTIFY_CACHE = 'fintracker-notify';
@@ -33,6 +33,7 @@ const APP_SHELL = [
   './js/rates.js',
   './js/views/transactions.js',
   './js/views/recurring.js',
+  './js/views/cards.js',
   './js/together.js',
   './js/views/analytics.js',
   './js/views/forecast.js',

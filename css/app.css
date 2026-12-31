@@ -1905,6 +1905,12 @@ button.avg-card:active { opacity: .85; }
 .amount-wrap { position: relative; }
 .fee-line { position: absolute; inset-inline: 0; top: calc(100% - 8px); text-align: center; font-size: 14px; font-weight: 600; line-height: 18px; color: var(--accent); font-variant-numeric: tabular-nums; }
 .nav-sub { margin-top: 1px; font-size: 13px; color: var(--text-3); }
+/* Раздел «Карты» и окно карты. */
+.card-row { cursor: pointer; }
+.card-row .nav-label { min-width: 0; overflow-wrap: anywhere; }
+.card-row.off .nav-icon, .card-row.off .nav-label { opacity: .45; }
+.card-empty { font-size: 30px; }
+.card-name::placeholder { color: var(--text-3); opacity: 1; }
 .fee-form .trx-group { box-shadow: 0 0 0 .5px var(--sep), var(--shadow); }
 .fee-form .trx-row:active { background: none; }
 .fee-form .setting-hint { padding: 0; }

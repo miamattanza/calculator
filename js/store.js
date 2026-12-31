@@ -4,7 +4,7 @@
 // на облачную синхронизацию (iCloud): меняется только db-слой.
 
 import { db } from './db.js';
-import { setLang, getLang, t } from './i18n.js';
+import { setLang, t } from './i18n.js';
 import { dateISO, monthKey, addDays, daysBetween, locale, CURRENCIES } from './format.js';
 import {
   DEFAULT_CATEGORIES, DEFAULT_SETTINGS, DEFAULT_TILE_MAP, PALETTE_V2_MAP, PALETTE_V3_MAP, OLD_DEFAULT_COLORS, makeCategory,
@@ -233,6 +233,18 @@ export async function init() {
   }
 
   setLang(state.settings.language);
+  // v3.04 (один раз): карта из настройки версий 3.02–3.03 — первая в разделе «Карты».
+  // Имя «Карта» на языке приложения: в комментариях всё работает как раньше.
+  const c = state.settings.cardFee;
+  if (c) {
+    const base = state.settings.baseCurrency, part = (v, pct) => ({ v: Number(v) || 0, pct: !!pct });
+    const rule = c.kind   // 3.02: одно число, процент или сумма в валюте cur
+      ? { cur: c.kind === 'sum' && c.cur || base, tcur: c.kind === 'sum' ? c.cur || base : 'USD', limit: 50, low: part(c.value, c.kind === 'pct'), high: null }
+      : { cur: c.cur || base, tcur: c.tcur || 'USD', limit: Number(c.limit) || 50, low: c.low || part(), high: c.high || null };
+    if (!cards().length && (rule.low.v > 0 || rule.high)) await saveCard({ name: t('card_t'), on: !!c.on, ...rule });
+    await db.remove('settings', 'cardFee');
+    delete state.settings.cardFee;
+  }
   await repairSeriesIds();
   await migratePlanned();
   await syncSeries({ silent: true });
@@ -576,45 +588,87 @@ export async function deleteTransaction(id) {
   emit();
 }
 
-// ---- «Карта»: комиссия банка по слову в комментарии --------------------------
-// Настройка cardFee: { on,
+// ---- «Карты»: комиссия банка по имени карты в комментарии --------------------
+// settings.cards — до CARD_MAX карт: { id, name, on,
 //   cur   — валюта карты: в ней банк считает комиссию, в ней же и показываем;
 //   tcur  — валюта тарифа банка (порог и ставки «числом»), обычно доллар;
 //   limit — порог покупки в валюте тарифа;
 //   low, high — ставки до порога (включительно) и свыше: { v: 0.5, pct: false } —
 //           0,5 $, { v: 0.5, pct: true } — 0,5%. high = null — ставка одна.
 // }
-// Если в комментарии расхода есть слово «карта», комиссия прибавляется к самой
-// записи — баланс, лимиты и аналитика видят полную сумму. В операции остаётся
-// card: { base — сколько ввели, add — комиссия в валюте операции, sum и cur — она
-// же в валюте карты, fee — тариф, tr и k — курсы }. Поэтому при правке комиссия
-// считается от введённой суммы по тому же тарифу и курсу и не удваивается, а без
-// слова возвращается прежняя сумма.
-const CARD_WORDS = {
-  ru: 'карт(?:а|ы|е|у|ой|ою)', en: 'card', it: 'carta', id: 'kartu', es: 'tarjeta', fr: 'carte',
-  ar: '(?:[بو]|لل)?(?:ال)?بطاقة',
-};
-// Это не оплата картой: «без карты», «сим-карта», «карта памяти».
-const NOT_CARD_BEFORE = /(?:^|[^\p{L}])(?:без|не|сим|sim|sd|no|not|without|gift|memory|senza|sin|sans|tanpa|بدون)\s+$|\p{L}-$/iu;
-const NOT_CARD_AFTER = /^\s+(?:памяти|сим|sim|sd|regalo|igienica|cadeau|postale|nama|perdana)(?!\p{L})|^-\p{L}/iu;
-// Есть ли в комментарии слово «карта» (на языке приложения; any — на любом).
-export function hasCardWord(note, any = false) {
-  const n = String(note || '');
-  const words = any ? Object.values(CARD_WORDS).join('|') : CARD_WORDS[getLang()] || CARD_WORDS.ru;
-  for (const m of n.matchAll(new RegExp(`(^|[^\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'giu'))) {
-    if (!NOT_CARD_BEFORE.test(n.slice(0, m.index + m[1].length)) && !NOT_CARD_AFTER.test(n.slice(m.index + m[0].length))) return true;
-  }
-  return false;
+// Имя — любое: «Сбер», «карта А». Есть оно в комментарии расхода — к самой записи
+// прибавляется комиссия этой карты: баланс, лимиты и аналитика видят полную сумму.
+// В операции остаётся card: { name — имя карты, base — сколько ввели, add — комиссия
+// в валюте операции, sum и cur — она же в валюте карты, fee — тариф, tr и k — курсы }.
+// Поэтому при правке комиссия считается от введённой суммы по тому же тарифу и курсу
+// и не удваивается, а без имени возвращается прежняя сумма.
+export const CARD_MAX = 3;
+export const cards = () => state.settings.cards || [];
+// Добавить карту (без id) или изменить: можно передать только то, что меняется.
+export async function saveCard({ id, ...data }) {
+  const known = cards().some((c) => c.id === id);
+  if (!known && cards().length >= CARD_MAX) return;
+  await setSetting('cards', known ? cards().map((c) => (c.id === id ? { ...c, ...data } : c)) : [...cards(), { id: uid(), on: true, ...data }]);
 }
+export const removeCard = (id) => setSetting('cards', cards().filter((c) => c.id !== id));
 
-export function cardFee() {
-  const c = state.settings.cardFee || {}, base = state.settings.baseCurrency;
-  const part = (r) => (r ? { v: Number(r.v) || 0, pct: !!r.pct } : null);
-  // kind — настройка версии 3.02: одно число, процент или сумма в валюте cur.
-  const f = c.kind
-    ? { cur: c.kind === 'sum' && c.cur || base, tcur: c.kind === 'sum' ? c.cur || base : 'USD', low: part({ v: c.value, pct: c.kind === 'pct' }), high: null }
-    : { cur: c.cur || base, tcur: c.tcur || 'USD', low: part(c.low) || part({}), high: part(c.high) };
-  return { on: !!c.on && (f.low.v > 0 || !!(f.high && f.high.v > 0)), limit: Number(c.limit) || 50, ...f };
+// Для сравнения имён: регистр, «ё» и «é», одинаковые на вид русские и латинские
+// буквы («А» и «A») не различаются. Длина строки не меняется — по ней находим место
+// имени в комментарии.
+const LOOKALIKE = { a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', k: 'к', m: 'м', o: 'о', p: 'р', t: 'т', x: 'х', y: 'у', '’': "'", '‘': "'", '–': '-', '—': '-' };
+const fold = (s) => String(s || '').normalize('NFC').replace(/[^\ud800-\udfff]/g, (c) => {
+  const b = (/[\u00C0-\u024F\u0400-\u04FF\u1E00-\u1EFF]/.test(c) ? c.normalize('NFD')[0] : c).toLowerCase();
+  return LOOKALIKE[b] || (b.length === 1 ? b : c);
+});
+const nameKey = (name) => fold(name).trim().replace(/\s+/g, ' ');
+// Слово «карта» в имени узнаётся во всех формах: «Карта А» — и в «картой А».
+const CARD_WORDS = [
+  ['карта', 'карты', 'карте', 'карту', 'картой', 'картою'], ['card'], ['carta'], ['kartu'], ['tarjeta'], ['carte'],
+  ['بطاقة', 'البطاقة', 'ببطاقة', 'بالبطاقة', 'وبطاقة', 'والبطاقة', 'للبطاقة'],
+].map((forms) => forms.map(fold));
+const cardWord = (w) => CARD_WORDS.find((forms) => forms.includes(w));
+const nameRe = new Map();   // имя → выражение: слова подряд, пробелов между ними сколько угодно
+function nameRegExp(key) {
+  if (!nameRe.has(key)) {
+    const words = key.split(' ').map((w) => (cardWord(w) ? `(?:${cardWord(w).join('|')})` : w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    nameRe.set(key, new RegExp((/^[\p{L}\p{N}]/u.test(key) ? '(^|[^\\p{L}\\p{N}])' : '()') + words.join('\\s+') + (/[\p{L}\p{N}]$/u.test(key) ? '(?![\\p{L}\\p{N}])' : ''), 'gu'));
+  }
+  return nameRe.get(key);
+}
+// Это не оплата картой: «без карты», «не Сбер»; а для просто «карты» — ещё и
+// «сим-карта», «карта памяти».
+const NOT_BEFORE = /(?:^|[^\p{L}])(?:без|не|no|not|without|senza|sin|sans|tanpa|بدون)\s+$/iu;
+const NOT_CARD_BEFORE = /(?:^|[^\p{L}])(?:сим|sim|sd|gift|memory)\s+$|\p{L}-$/iu;
+const NOT_CARD_AFTER = /^\s+(?:памяти|сим|sim|sd|regalo|igienica|cadeau|postale|nama|perdana)(?!\p{L})|^-\p{L}/iu;
+// Где в комментарии стоит имя: [начало, конец] или null.
+function findName(note, name) {
+  const key = nameKey(name), n = String(note || '').normalize('NFC');
+  if (!key || !n) return null;
+  for (const m of fold(n).matchAll(nameRegExp(key))) {
+    const at = [m.index + m[1].length, m.index + m[0].length], before = n.slice(0, at[0]);
+    if (!NOT_BEFORE.test(before) && !(cardWord(key) && (NOT_CARD_BEFORE.test(before) || NOT_CARD_AFTER.test(n.slice(at[1]))))) return at;
+  }
+  return null;
+}
+// Нашлось несколько имён — верим самому длинному: «карта А» важнее, чем «карта», а
+// просто «карта» уступает любому другому.
+const nameWeight = (name) => (cardWord(nameKey(name)) ? 0 : nameKey(name).length);
+// Карта из комментария (и выключенная тоже) или null.
+export function cardInNote(note) {
+  let best = null;
+  for (const c of cards()) {
+    const at = findName(note, c.name), w = nameWeight(c.name);
+    if (at && (!best || w > best.w || (w === best.w && at[0] < best.at))) best = { c, w, at: at[0] };
+  }
+  return best && best.c;
+}
+// Что не так с именем: 'empty' — пустое, 'short' — буква или короткое число (в
+// комментарии они бывают и сами по себе, а числа делят сумму), 'dup' — уже есть.
+export function cardNameError(name, id) {
+  const count = (re) => (String(name).match(re) || []).length, letters = count(/\p{L}/gu), digits = count(/\p{N}/gu);
+  if (!nameKey(name)) return 'empty';
+  if (!(letters && letters + digits > 1) && digits < 4 && !count(/\p{So}/gu)) return 'short';
+  return cards().some((c) => c.id !== id && findName(c.name, name) && findName(name, c.name)) ? 'dup' : '';
 }
 
 // Копейки — там, где они в ходу; рупии, сумы, иены — целыми.
@@ -624,9 +678,9 @@ const roundFee = (v, cur) => (WHOLE_CUR.has(cur) ? Math.round(v) : Math.round(v 
 // Комиссия по тарифу fee для суммы x.amount (введённой) в валюте x.currency. tr —
 // сколько валюты операции в единице валюты тарифа, k — сколько валюты карты в
 // единице валюты операции. По умолчанию — по текущим курсам: все за один день, даже
-// если слово дописали к старой записи (x.rate — если курса валюты больше нет нигде).
+// если имя дописали к старой записи (x.rate — если курса валюты больше нет нигде).
 // null — без курса не посчитать.
-function cardBy(fee, x, tr, k) {
+function cardBy(fee, x, name, tr, k) {
   const base = Number(x.amount) || 0, rate = rateToBase(x.currency) || Number(x.rate) || 1;
   if (x.currency === fee.tcur) tr = 1; else if (tr == null) tr = (rateToBase(fee.tcur) || 0) / rate;
   if (x.currency === fee.cur) k = 1; else if (k == null) { const r = rateToBase(fee.cur); k = r ? rate / r : 0; }
@@ -636,25 +690,28 @@ function cardBy(fee, x, tr, k) {
   // Банк берёт комиссию в валюте карты: в ней и округляем, а уже потом — обратно.
   const cur = k ? fee.cur : x.currency;
   const sum = roundFee(k ? own * k : own, cur);
-  return { base, add: cur === x.currency ? sum : roundFee(sum / k, x.currency), sum, cur, fee, tr, k };
+  return { name, base, add: cur === x.currency ? sum : roundFee(sum / k, x.currency), sum, cur, fee, tr, k };
 }
 // Комиссия для записи x (x.amount — введённая сумма) или null. prev — эта же
-// запись до правки: её тариф и курс уже зафиксированы и от настройки не зависят, а
-// запись, сделанная раньше без комиссии, сама не меняется.
+// запись до правки: пока в комментарии имя той же карты, её тариф и курс прежние и от
+// настроек не зависят. Другая карта — только если её имя дописали сейчас: сделанные
+// раньше записи сами не меняются.
 function cardFor(x, prev = null) {
   if (x.type !== 'expense' || !(Number(x.amount) > 0)) return null;
-  const was = prev && prev.card;
-  if (was) {
-    if (!hasCardWord(x.note, true)) return null;
+  const now = cardInNote(x.note), was = prev && prev.card;
+  const fresh = now && !(prev && prev.type === 'expense' && findName(prev.note, now.name));
+  // Без имени — запись версий 3.02–3.03: там было просто слово «карта» на любом языке.
+  const name = was && (was.name || (CARD_WORDS.find((forms) => findName(x.note, forms[0])) || [])[0]);
+  if (name && findName(x.note, name) && !(fresh && nameWeight(now.name) > nameWeight(name))) {
     const same = x.currency === prev.currency, move = same ? 1 : (Number(prev.rate) || 1) / (Number(x.rate) || 1);
     if (was.fee && same && Number(x.amount) === was.base) return was;
     // Без fee — запись версии 3.02: { base, pct } или { base, add } в своей валюте.
     const cur = prev.currency, fee = was.fee || { cur, tcur: cur, limit: 0, low: { v: was.pct || was.add, pct: !!was.pct }, high: null };
-    return cardBy(fee, x, (was.tr == null ? 1 : was.tr) * move, (was.k == null ? 1 : was.k) / move);
+    return cardBy(fee, x, was.name, (was.tr == null ? 1 : was.tr) * move, (was.k == null ? 1 : was.k) / move);
   }
-  const { on, ...fee } = cardFee();
-  if (!on || !hasCardWord(x.note) || (prev && prev.type === 'expense' && hasCardWord(prev.note))) return null;
-  return cardBy(fee, x);
+  if (!now || !now.on || !(fresh || was)) return null;
+  const { cur, tcur, limit, low, high } = now;
+  return cardBy({ cur, tcur, limit, low, high }, x, now.name);
 }
 // Сколько ввели — без комиссии (в формах правки показываем именно это).
 export function typedAmount(trx) { return trx.card ? trx.card.base : Number(trx.amount) || 0; }
@@ -668,7 +725,7 @@ export function cardPart(trx) {
 export function putAmount(trx, typed, prev = null, fee = null) {
   trx.amount = Number(typed);
   delete trx.card;
-  const card = fee ? cardBy(fee, trx) : cardFor(trx, prev);
+  const card = fee ? cardBy(fee, trx, fee.name) : cardFor(trx, prev);
   if (card) { trx.card = card; trx.amount = Math.round((card.base + card.add) * 100) / 100; }
   return trx;
 }
@@ -684,8 +741,13 @@ const NOTE_NUMBER = /\d+(?:[.,:]\d+|[ \u00A0\u202F]\d{3}(?!\d))*/g;
 
 // → { div: 3 } — разделить на троих, { minus: 600 } — вычесть 600, null — ничего.
 export function splitMark(trx) {
-  const n = String((trx && trx.note) || '');
+  let n = String((trx && trx.note) || '');
   if (!/[\d½⅓¼⅕⅙⅐⅛⅑⅒]/.test(n)) return null;
+  // Цифры в имени карты («карта 2», «Visa 4455») сумму не делят.
+  for (const name of trx.card ? [trx.card.name] : cards().map((c) => c.name)) {
+    const at = /\d/.test(name) && findName(n, name);
+    if (at) n = n.normalize('NFC').slice(0, at[0]) + CARD_WORDS[0][0] + n.normalize('NFC').slice(at[1]);
+  }
   const amount = Number(trx.amount) || 0;
   const own = (v) => v === amount || (!!trx.card && v === trx.card.base);   // сама сумма, записанная в тексте
   const nums = [...n.matchAll(NOTE_NUMBER)].map((m) => ({
@@ -1145,7 +1207,7 @@ export async function syncSeries({ silent = false } = {}) {
         const rate = cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
         const trx = makeTransaction({ type: sr.type, amount: sr.amount, currency: cur, rate, categoryId: sr.categoryId, date, note: sr.note || '' });
         trx.pending = true; trx.seriesId = sr.id;
-        putAmount(trx, sr.amount);   // слово «карта» в комментарии платежа — с комиссией
+        putAmount(trx, sr.amount);   // имя карты в комментарии платежа — с комиссией
         await db.put('transactions', trx);
         state.transactions.push(trx);
         changed = true;
@@ -1488,8 +1550,8 @@ function seriesRate(sr) {
   const cur = sr.currency || state.settings.baseCurrency;
   return cur === state.settings.baseCurrency ? 1 : (rateToBase(cur) || Number(sr.rate) || 1);
 }
-// Следующий платёж серии: { amount, currency, card } — с комиссией карты, если она
-// включена и в комментарии платежа есть слово.
+// Следующий платёж серии: { amount, currency, card } — с комиссией карты, если её
+// имя есть в комментарии платежа.
 export function seriesSum(sr) {
   return putAmount({ type: sr.type, currency: sr.currency || state.settings.baseCurrency, rate: seriesRate(sr), note: sr.note || '' }, Number(sr.amount) || 0);
 }
@@ -1768,8 +1830,8 @@ export async function resetAll({ keepCategories = false } = {}) {
     ? ['transactions', 'planned', 'budgets', 'goals']
     : ['transactions', 'categories', 'planned', 'budgets', 'goals'];
   for (const s of stores) await db.clear(s);
-  // Регулярные платежи — тоже данные (иначе после сброса снова появились бы
+  // Регулярные платежи и карты — тоже данные (иначе после сброса снова появились бы
   // запланированные операции).
-  for (const k of ['recurring', 'recurAsked', 'recurNoSuggest', 'together', 'togetherInvite']) { await db.remove('settings', k); delete state.settings[k]; }
+  for (const k of ['recurring', 'recurAsked', 'recurNoSuggest', 'together', 'togetherInvite', 'cards']) { await db.remove('settings', k); delete state.settings[k]; }
   await init(); // настройки (язык/тема/фон) сохраняются; категории пере-создаются, если удалены
 }

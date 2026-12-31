@@ -7,6 +7,7 @@ import { t, dir, availableLangs, LANG_NAMES } from './i18n.js';
 import { el, clear } from './dom.js';
 import { renderHome, promptDuePending } from './views/transactions.js';
 import { renderRecurring } from './views/recurring.js';
+import { renderCards } from './views/cards.js';
 import { renderAnalytics } from './views/analytics.js';
 import { renderForecast, daysWord } from './views/forecast.js';
 import { renderPlanning, receiveInvite, showLanding, processTogether } from './views/planning.js';
@@ -29,6 +30,7 @@ const SECTIONS = [
   { id: 'planning',  icon: '🧮', labelKey: 'tab_planning',  render: (r) => renderPlanning(r) },
   { id: 'budgets',   icon: '🎯', labelKey: 'tab_budgets',   render: (r) => renderBudgets(r) },
   { id: 'recurring', icon: '🔁', labelKey: 'tab_recurring', render: (r) => renderRecurring(r) },
+  { id: 'cards',     icon: '💳', labelKey: 'tab_cards',     render: (r) => renderCards(r) },
   { id: 'settings',  icon: '⚙️', labelKey: 'settings_title', render: (r) => renderSettings(r, rerenderAll) },
 ];
 
@@ -41,7 +43,10 @@ const headBalance = document.getElementById('head-balance');
 const settingsBtn = document.getElementById('settings-btn');
 const budgetRing = document.getElementById('budget-ring');
 
-export function goSection(id) { activeSection = id; renderSection(); }
+// Куда ведёт «Назад»: на главную, а из раздела, открытого в настройках, — обратно в
+// настройки на то же место.
+let back = { id: 'home', top: 0 };
+export function goSection(id, from = null) { back = from || { id: 'home', top: 0 }; activeSection = id; renderSection(); }
 
 let lastRenderedSection = null;
 function renderSection() {
@@ -60,7 +65,7 @@ function renderSection() {
     if (budgetRing) { clear(budgetRing); budgetRing.style.display = 'none'; }
   }
   if (settingsBtn) settingsBtn.style.display = onHome ? '' : 'none';
-  // Кнопка «Назад» — только в разделах (не на «Главной»): один тап → на главную.
+  // Кнопка «Назад» — только в разделах (не на «Главной»), см. back выше.
   if (backBtn) backBtn.style.display = onHome ? 'none' : '';
   const section = SECTIONS.find((x) => x.id === activeSection);
   section.render(content);
@@ -99,7 +104,7 @@ function openMenu() {
     panel.appendChild(el('button.menu-item', {
       type: 'button',
       class: s.id === activeSection ? 'active' : '',
-      onClick: () => { activeSection = s.id; renderSection(); close(); },
+      onClick: () => { goSection(s.id); close(); },
     }, [
       s.id === 'settings' ? el('.menu-item-icon', { html: GEAR_SVG }) : el('.menu-item-icon', { text: s.icon }),
       el('.menu-item-label', { text: t(s.labelKey) }),
@@ -270,9 +275,9 @@ async function main() {
     modeLabel.setAttribute('role', 'button');
     modeLabel.addEventListener('click', () => { if (activeSection === 'home' && modeLabel.textContent) openModeMenu(); });
   }
-  if (backBtn) backBtn.addEventListener('click', () => goSection('home'));
-  if (settingsBtn) settingsBtn.addEventListener('click', () => { activeSection = 'settings'; renderSection(); });
-  document.addEventListener('go-section', (e) => goSection(e.detail));
+  if (backBtn) backBtn.addEventListener('click', () => { const { id, top } = back; goSection(id); content.scrollTop = top; });
+  if (settingsBtn) settingsBtn.addEventListener('click', () => goSection('settings'));
+  document.addEventListener('go-section', (e) => goSection(e.detail, activeSection === 'settings' && e.detail !== 'home' ? { id: 'settings', top: content.scrollTop } : null));
 
   // Тень под верхней планкой глубже, когда содержимое прокручено под неё.
   const onContentScroll = () => document.body.classList.toggle('content-scrolled', content.scrollTop > 2);
