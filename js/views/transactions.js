@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { el, clear, sheet, field, segmented, toast, confirmDialog, actionToast, choiceDialog, catIcon, fromTouch, attachLongPress, inputCaretFromX, toggle } from '../dom.js';
+import { el, clear, sheet, field, segmented, toast, confirmDialog, actionToast, choiceDialog, catIcon, fromTouch, attachLongPress, inputCaretFromX, toggle, holdScreen } from '../dom.js';
 import { money, compactMoney, signedMoney, formatDate, dateISO, addDays, daysBetween, CURRENCIES, roundRate, locale } from '../format.js';
 import { openSearch } from './search.js';
 import { openCategoryEditor, openConverter, openRateDialog } from './settings.js';
@@ -536,6 +536,7 @@ let entryCaret = null;    // курсор внутри числа: позици�
 let sumParts = [];        // «лента» калькулятора: [{v, op}] — op ('+'/'×') связывает v со следующим числом
 let opMode = '+';         // текущий оператор кнопки: '+' или '×' (переключается долгим нажатием)
 let entryCurOverride = null; // валюта, выбранная барабаном для ЭТОЙ записи (null — текущая)
+let paintEntry = null;    // нарисовать сумму на том табло, которое сейчас на экране
 let catPage = 0;          // текущая страница категорий
 const CATS_PER_PAGE = 8;
 // Зазор между страницами категорий (должен совпадать с gap в CSS .cat-track и
@@ -703,7 +704,7 @@ function attachPagerSwipe(pager, root) {
   const teardown = (keepCurrent) => {
     // keepCurrent — вернуть текущую страницу в root (отмена свайпа).
     if (!slide) return;
-    if (keepCurrent) {
+    if (keepCurrent && slide.isConnected) {   // экран уже перерисован — возвращать нечего
       incoming && incoming.remove();
       pager.style.transform = ''; pager.style.transition = '';
       slide.remove(); root.appendChild(pager);
@@ -755,7 +756,7 @@ function attachPagerSwipe(pager, root) {
     labelForProgress(Math.max(0, Math.min(1, Math.abs(t - base) / span)));
   };
   const finishSlide = (targetT, commit, targetMode) => {
-    sliding = true;
+    sliding = true; holdScreen(290);
     slide.style.transition = 'transform .28s cubic-bezier(.32,.72,0,1)';
     slide.style.transform = `translateX(${targetT}px)`;
     // Доводим название синхронно с доводкой ленты.
@@ -1362,6 +1363,8 @@ export function renderHome(root) {
     while (numEl.scrollWidth > amountEl.clientWidth - 2 && fs > 22) { fs -= 2; amountEl.style.fontSize = fs + 'px'; }
   };
   const renderAmount = () => {
+    // Экран обновился, пока держали кнопку, — это табло уже убрано, рисуем на новом.
+    if (!amountEl.isConnected && !suppressHeader && paintEntry && paintEntry !== renderAmount) { paintEntry(); return; }
     const disp = dispOf(entryDigits);
     const full = disp + ' ' + symOf(entryCur());
     renderNum(disp);
@@ -1369,6 +1372,7 @@ export function renderHome(root) {
     amountEl.classList.toggle('zero', (parseFloat(entryDigits) || 0) <= 0 && !sumParts.length);
     drum.layout(false);
     renderTape();
+    applyOpMode();
   };
   // Сигнал отказа ввода (превышен лимит цифр): дрожание + вибро + звук (по настройке).
   const rejectInput = () => {
@@ -1477,21 +1481,20 @@ export function renderHome(root) {
     else if (sumParts.length) {
       const last = sumParts.pop();
       entryDigits = String(last.v);
-      opMode = last.op; applyOpMode();
+      opMode = last.op;
     }
     renderAmount();
   };
   // Долгое нажатие «⌫» — быстро очистить всё «схлопыванием» (без резкого сброса).
+  // Данные стираем сразу, до анимации: если экран в этот момент обновится, на нём
+  // будет ноль. Раньше на новом экране оставалось уже стёртое число, и следующие
+  // удержания его не убирали — стирать было «нечего».
   const fastDelete = () => {
-    if (!entryDigits && !sumParts.length) return;
+    const empty = !entryDigits && !sumParts.length;
+    entryDigits = ''; entryCaret = null; sumParts = []; opMode = '+';
+    if (empty) { renderAmount(); return; }
     amountEl.classList.add('collapsing');
-    if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
-    setTimeout(() => {
-      entryDigits = ''; entryCaret = null; sumParts = []; opMode = '+';
-      applyOpMode();   // кнопка тоже возвращается к «+» (раньше оставалась «×»)
-      renderAmount();
-      amountEl.classList.remove('collapsing');
-    }, 180);
+    setTimeout(() => { renderAmount(); amountEl.classList.remove('collapsing'); }, 180);
   };
   // Клавиши 1–3 — двусторонние: если сумма уже набрана и плитку категории
   // «взяли» долгим нажатием, они переворачиваются в «Ежедневно / Еженедельно /
@@ -1983,9 +1986,8 @@ export function renderHome(root) {
     // Оператор уже «висит» в конце («2 +», число ещё не набрано) — меняем именно
     // его, иначе «2 +» → долгое нажатие «×» → «3» считалось бы как 2 + 3.
     if (!entryDigits && sumParts.length) sumParts[sumParts.length - 1].op = opMode;
-    applyOpMode(); renderAmount();
+    renderAmount();
   });
-  applyOpMode();
   // Строка суммы (v2.46): белая карточка [сумма | колёсико валюты] и рядом
   // кнопка «+» той же высоты. При «+ слева» плюс стоит слева от карточки.
   // Режим для левши: колёсико валюты — слева в карточке, рядом с «+».
@@ -2104,6 +2106,7 @@ export function renderHome(root) {
 
   root.appendChild(pager);
   attachPagerSwipe(pager, root);
+  if (!suppressHeader) paintEntry = renderAmount;
   renderAmount();
 
   if (!list.length) {

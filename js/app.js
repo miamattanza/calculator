@@ -4,7 +4,7 @@
 
 import * as store from './store.js';
 import { t, dir, availableLangs, LANG_NAMES } from './i18n.js';
-import { el, clear } from './dom.js';
+import { el, clear, afterTouch, dropAfterTouch } from './dom.js';
 import { renderHome, promptDuePending, closeSwipe, noteTyping, saveOpenNote } from './views/transactions.js';
 import { renderRecurring } from './views/recurring.js';
 import { renderCards } from './views/cards.js';
@@ -48,11 +48,13 @@ const budgetRing = document.getElementById('budget-ring');
 let back = { id: 'home', top: 0 };
 export function goSection(id, from = null) { back = from || { id: 'home', top: 0 }; activeSection = id; renderSection(); }
 
-// Перерисовка от фоновых изменений: пока набирают комментарий, подождёт.
-const redraw = () => { if (!noteTyping()) renderSection(); };
+// Перерисовка от фоновых изменений: пока набирают комментарий или держат палец на
+// экране, подождёт.
+const redraw = () => { if (!noteTyping() && !afterTouch(redraw)) renderSection(); };
 
 let lastRenderedSection = null;
 function renderSection() {
+  dropAfterTouch(redraw);
   closeSwipe();   // открытая строка истории: набранный комментарий — сначала в базу
   // Сохраняем прокрутку при перерисовке того же раздела (например, после
   // удаления операции из истории по подписке store) — иначе экран «прыгал»

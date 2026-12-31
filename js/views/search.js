@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { el, clear, sheet, field, rowCols, catIcon, toast } from '../dom.js';
+import { el, clear, sheet, field, rowCols, catIcon, toast, afterTouch } from '../dom.js';
 import { money, signedMoney, CURRENCIES, dateISO, daysBetween } from '../format.js';
 import { daysWord } from './forecast.js';
 import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, noteAndPending, pendingClass, FOLD_CHEVRON, favSwitch, splitSwitch, historyRow, closeSwipe, noteTyping } from './transactions.js';
@@ -388,8 +388,8 @@ export function openSearch(initial = {}) {
   // категории, даты, удаление, избранное) — без закрытия и повторного
   // открытия истории. Позиция прокрутки сохраняется.
   let pending = false;
-  const unsub = store.subscribe(() => {
-    if (pending || noteTyping()) return;
+  const refresh = () => {
+    if (pending || noteTyping() || afterTouch(refresh)) return;
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
@@ -399,7 +399,8 @@ export function openSearch(initial = {}) {
       run();
       if (scroller) scroller.scrollTop = top;
     });
-  });
+  };
+  const unsub = store.subscribe(refresh);
   const modal = sheet(initial.title || t('search'), body, { full: true, onClose: () => { closeSwipe(); unsub(); } });
   // Строка «Свернуть» прилипает сразу под поиском: её отступ = высота шапки
   // (−8px, как у самой шапки; липкость считается от внутреннего отступа листа).

@@ -15,6 +15,47 @@ if (typeof document !== 'undefined') {
 }
 export function fromTouch() { return Date.now() - lastTouchAt < 900; }
 
+// Фоновая перерисовка (курсы, общая цель, проверка раз в минуту) ждёт, пока на
+// экране палец: иначе кнопка под ним заменяется новой, и удержание, перетаскивание
+// или свайп обрываются. afterTouch(fn) → true: отложено, fn вызовется потом;
+// dropAfterTouch(fn) — уже не нужно; holdScreen(ms) — подождать и конец анимации.
+let pressed = false, pressTimer = null;
+const waiting = new Set();
+const release = () => {
+  pressed = false;
+  clearTimeout(pressTimer);
+  // Небольшая пауза: на iPhone «клик» приходит уже после касания. Новое касание
+  // её продлит.
+  if (waiting.size) pressTimer = setTimeout(() => { const list = [...waiting]; waiting.clear(); list.forEach((fn) => fn()); }, 320);
+};
+export function holdScreen(ms) {
+  pressed = true;
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(release, ms);
+}
+export function afterTouch(fn) {
+  if (pressed) waiting.add(fn); else waiting.delete(fn);
+  return pressed;
+}
+export function dropAfterTouch(fn) { waiting.delete(fn); }
+const press = () => holdScreen(10000);   // 10 с — если конец касания потерялся
+if (typeof document !== 'undefined') {
+  // Конец касания слушаем на самом элементе под пальцем: если его уберут с экрана,
+  // до document событие уже не дойдёт.
+  document.addEventListener('touchstart', (e) => {
+    press();
+    const node = e.target;
+    const up = (ev) => {
+      if (ev.touches && ev.touches.length) return;   // на экране ещё один палец
+      node.removeEventListener('touchend', up); node.removeEventListener('touchcancel', up);
+      release();
+    };
+    node.addEventListener('touchend', up, { passive: true }); node.addEventListener('touchcancel', up, { passive: true });
+  }, { capture: true, passive: true });
+  document.addEventListener('mousedown', (e) => { if (e.button === 0 && !fromTouch()) press(); }, true);
+  window.addEventListener('mouseup', () => { if (pressed && !fromTouch()) release(); }, true);
+}
+
 // el('div.class#id', {attrs}, [children | 'text'])
 export function el(tag, attrs = {}, children = []) {
   let tagName = 'div', id = null;
