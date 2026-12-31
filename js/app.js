@@ -5,7 +5,7 @@
 import * as store from './store.js';
 import { t, dir, availableLangs, LANG_NAMES } from './i18n.js';
 import { el, clear } from './dom.js';
-import { renderHome, promptDuePending } from './views/transactions.js';
+import { renderHome, promptDuePending, closeSwipe, noteTyping, saveOpenNote } from './views/transactions.js';
 import { renderRecurring } from './views/recurring.js';
 import { renderCards } from './views/cards.js';
 import { renderAnalytics } from './views/analytics.js';
@@ -48,8 +48,12 @@ const budgetRing = document.getElementById('budget-ring');
 let back = { id: 'home', top: 0 };
 export function goSection(id, from = null) { back = from || { id: 'home', top: 0 }; activeSection = id; renderSection(); }
 
+// Перерисовка от фоновых изменений: пока набирают комментарий, подождёт.
+const redraw = () => { if (!noteTyping()) renderSection(); };
+
 let lastRenderedSection = null;
 function renderSection() {
+  closeSwipe();   // открытая строка истории: набранный комментарий — сначала в базу
   // Сохраняем прокрутку при перерисовке того же раздела (например, после
   // удаления операции из истории по подписке store) — иначе экран «прыгал»
   // наверх. При переходе в другой раздел прокрутку сбрасываем.
@@ -284,7 +288,7 @@ async function main() {
   content.addEventListener('scroll', onContentScroll, { passive: true });
 
   // Перерисовка при изменении данных (только активный раздел).
-  store.subscribe(() => renderSection());
+  store.subscribe(redraw);
 
   // При смене размера/ориентации/видимой области пересчитываем, сколько строк
   // истории помещается на экране.
@@ -296,7 +300,7 @@ async function main() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (activeSection === 'home') renderSection(); }, 120);
+    resizeTimer = setTimeout(() => { if (activeSection === 'home') redraw(); }, 120);
   };
   window.addEventListener('resize', onViewportChange);
   window.addEventListener('orientationchange', onViewportChange);
@@ -309,12 +313,12 @@ async function main() {
   // онлайн, если они устарели (тихо, в фоне; повторно — при возврате в приложение).
   store.repairRates();
   updateRates();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updateRates(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updateRates(); else saveOpenNote(); });
   // Запланированные операции: в их день спрашиваем «Записать?» — при запуске,
   // при возврате в приложение и при смене суток (если приложение открыто).
   let dayNow = dateISO();
   const checkDay = () => {
-    if (dateISO() !== dayNow) { dayNow = dateISO(); renderSection(); }   // «Сегодня/Завтра» в истории
+    if (dateISO() !== dayNow) { dayNow = dateISO(); redraw(); }   // «Сегодня/Завтра» в истории
     together.sync().catch(() => {});   // «Копить вместе»: свои числа и срок партнёра
     processTogether().catch(() => {}); // «принял/отклонил» и приглашение, открытое в Safari
     // Регулярные платежи: за день до даты — запланированная операция.

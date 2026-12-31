@@ -2262,6 +2262,23 @@ const FAV_STAR_SVG = '<svg viewBox="0 0 24 24"><defs><linearGradient id="favStar
 
 // Одновременно открыт только один ряд.
 let closeOpenSwipe = null;
+// Закрыть его, сохранив набранный комментарий. Зовём перед каждой перерисовкой:
+// раньше поле исчезало с экрана вместе с текстом, который ещё не записан.
+export function closeSwipe() { if (closeOpenSwipe) closeOpenSwipe(); }
+// Приложение свернули посреди набора — записать набранное, поле остаётся открытым.
+export function saveOpenNote() { if (closeOpenSwipe) closeOpenSwipe.save(); }
+
+// Пока курсор в поле комментария, экран от фоновых изменений (курсы, проверка раз в
+// минуту) не перерисовываем — не обрываем набор. Обновится, когда поле закроют.
+let refreshAfterNote = false;
+export function noteTyping() {
+  const a = document.activeElement;
+  if (!a || !a.classList.contains('swipe-note-input')) return false;
+  return (refreshAfterNote = true);
+}
+
+// Комментарии, которые ещё записываются в базу (id → текст): строка показывает их сразу.
+const savingNotes = new Map();
 
 // Оборачивает строку истории в свайп-контейнер: строка выдвигается единой
 // плашкой — влево показывается кнопка удаления (шириной со слово «Удалить»),
@@ -2334,15 +2351,36 @@ export function wrapSwipeRow(content, trx) {
   };
   const anim = (on) => { content.style.transition = comment.style.transition = del.style.transition = on || 'none'; };
 
-  // Комментарий сохраняется сам при закрытии (обратным свайпом за «хвост»,
-  // тапом по другой строке или Enter) — отдельная кнопка-галочка не нужна.
+  // Комментарий сохраняется сам, как только из поля вышли: тап по иконке, обратный
+  // свайп, Enter, «Готово» на клавиатуре, касание в любом другом месте. Отдельная
+  // кнопка-галочка не нужна. Текст в строке виден сразу, не дожидаясь записи в базу.
+  let lastNote = trx.note || '';
   const commitNote = () => {
     const v = noteInput.value.trim();
-    if (v !== (trx.note || '')) store.saveTransaction({ id: trx.id, note: v }).then((x) => cardPulse(trx, x));
+    if (v === lastNote) return false;
+    lastNote = v;
+    savingNotes.set(trx.id, v);
+    const main = content.querySelector('.trx-main');
+    if (main) {
+      main.querySelectorAll('.trx-note, .trx-pending').forEach((n) => n.remove());
+      main.append(...noteAndPending(trx).filter(Boolean));
+    }
+    const done = () => { if (savingNotes.get(trx.id) === v) savingNotes.delete(trx.id); };
+    store.saveTransaction({ id: trx.id, note: v }).then(
+      (x) => { done(); cardPulse(trx, x); },
+      (e) => { done(); store.refresh(); throw e; });   // не записалось — не показываем
+    return true;
   };
-  const closeFn = () => { openState = 0; anim(EASE); place(0); if (document.activeElement === noteInput) noteInput.blur(); commitNote(); if (closeOpenSwipe === closeFn) closeOpenSwipe = null; };
+  const closeFn = () => {
+    openState = 0; anim(EASE); place(0);
+    if (closeOpenSwipe === closeFn) closeOpenSwipe = null;
+    if (document.activeElement === noteInput) noteInput.blur();
+    const saved = commitNote();   // запись сама обновит экран
+    if (refreshAfterNote) { refreshAfterNote = false; if (!saved) store.refresh(); }
+  };
+  closeFn.save = commitNote;
   const openDel = () => { if (closeOpenSwipe && closeOpenSwipe !== closeFn) closeOpenSwipe(); openState = -1; anim(SPRING); place(-DEL_W); closeOpenSwipe = closeFn; };
-  const openComment = () => { if (closeOpenSwipe && closeOpenSwipe !== closeFn) closeOpenSwipe(); openState = 1; anim(SPRING); place(COMMENT_W); closeOpenSwipe = closeFn; setTimeout(() => noteInput.focus(), 220); };
+  const openComment = () => { if (closeOpenSwipe && closeOpenSwipe !== closeFn) closeOpenSwipe(); openState = 1; anim(SPRING); place(COMMENT_W); closeOpenSwipe = closeFn; setTimeout(() => { if (openState === 1) noteInput.focus(); }, 220); };
 
   delBtn.addEventListener('click', async (e) => { e.stopPropagation(); await deleteTrxFlow(trx); });
   if (hideBtn) hideBtn.addEventListener('click', async (e) => {
@@ -2352,6 +2390,16 @@ export function wrapSwipeRow(content, trx) {
     toast(t('hidden_planned_toast'));
   });
   noteInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { noteInput.blur(); closeFn(); } });
+  // Вышли из поля — строка закрывается. С небольшой паузой: если курсор тут же
+  // вернулся в поле или палец ещё ведёт строку, не закрываем.
+  const leave = () => {
+    if (document.activeElement === noteInput) return;
+    if (dragging) setTimeout(leave, 120);
+    else if (openState === 1 || refreshAfterNote) closeFn();
+  };
+  noteInput.addEventListener('blur', () => setTimeout(leave, 60));
+  // Диктовка и автозамена могут дописать слово, когда строка уже закрыта.
+  noteInput.addEventListener('input', () => { if (openState !== 1) commitNote(); });
 
   // Демо-хук для онбординга: двигать плашку и читать ширины «Удалить»/«Комментарий»
   // синхронно с анимацией жеста (без изменения обычного поведения).
@@ -2372,9 +2420,11 @@ export function wrapSwipeRow(content, trx) {
   let sx = 0, sy = 0, dir = null, dragging = false, longFired = false, longTimer = null, startX = 0, onContent = false;
   let lastTapAt = 0, lastTapX = 0, lastTapY = 0;   // для двойного тапа (избранное)
   const DOUBLE_TAP_MS = 350, DOUBLE_TAP_PX = 30;
+  let far = 0;               // как далеко палец уходил от места касания
+  const TAP_PX = 20;         // при тапе он немного съезжает — это ещё тап
   const begin = (x, y, target) => {
     measure();
-    sx = x; sy = y; dir = null; dragging = true; longFired = false;
+    sx = x; sy = y; dir = null; dragging = true; longFired = false; far = 0;
     // Касание видимой части строки (иконка/«хвост») — для закрытия тапом.
     onContent = !!(target && target.closest && target.closest('.swipe-content'));
     startX = openState === -1 ? -DEL_W : openState === 1 ? COMMENT_W : 0;
@@ -2390,6 +2440,7 @@ export function wrapSwipeRow(content, trx) {
   const move = (x, y, e) => {
     if (!dragging) return;
     const dx = x - sx, dy = y - sy;
+    far = Math.max(far, Math.hypot(dx, dy));
     if (dir === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) { dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; clearTimeout(longTimer); }
     if (dir === 'h') {
       if (e && e.cancelable) e.preventDefault();
@@ -2404,7 +2455,7 @@ export function wrapSwipeRow(content, trx) {
     // нажатий). Редактирование срабатывает только по долгому нажатию (выше).
     // Исключение: строка открыта (комментарий/удаление) — одиночный тап по её
     // видимой части (иконке) плавно возвращает её на место.
-    if (dir === null && openState !== 0 && onContent) { closeFn(); return; }
+    if ((dir === null || far < TAP_PX) && openState !== 0 && onContent) { closeFn(); return; }
     // Двойной тап по закрытой строке — в избранное / из избранного.
     if (dir === null && openState === 0 && onContent) {
       // Второй тап — не позже 350 мс и рядом с первым (не дальше 30 px).
@@ -2432,6 +2483,8 @@ export function wrapSwipeRow(content, trx) {
   wrap.addEventListener('touchstart', (e) => { const p = e.changedTouches[0]; begin(p.clientX, p.clientY, e.target); }, { passive: true });
   wrap.addEventListener('touchmove', (e) => { const p = e.changedTouches[0]; move(p.clientX, p.clientY, e); }, { passive: false });
   wrap.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; end(p.clientX); }, { passive: true });
+  // Касание прервала система (звонок, шторка) — строка возвращается, где стояла.
+  wrap.addEventListener('touchcancel', () => { clearTimeout(longTimer); if (dragging) { dragging = false; anim(EASE); place(startX); } }, { passive: true });
   wrap.addEventListener('mousedown', (e) => {
     if (fromTouch()) return;
     begin(e.clientX, e.clientY, e.target);
@@ -2520,11 +2573,12 @@ export function pendingClass(trx) {
 // отсчёт в той же строке («Мегафон · через 31 день») — высота как у остальных.
 export function noteAndPending(trx) {
   const n = trx.pending ? daysBetween(trx.date, dateISO()) : 0;
+  const note = savingNotes.has(trx.id) ? savingNotes.get(trx.id) : trx.note;
   if (trx.pending && n < 0 && store.seriesById(trx.seriesId)) {
     const left = relDayText(n).toLocaleLowerCase(locale());
-    return [el('.trx-note.rec-note', { text: trx.note ? trx.note + ' · ' + left : left })];
+    return [el('.trx-note.rec-note', { text: note ? note + ' · ' + left : left })];
   }
-  return [trx.note ? el('.trx-note', { text: trx.note }) : null, pendingNode(trx)];
+  return [note ? el('.trx-note', { text: note }) : null, pendingNode(trx)];
 }
 
 export function pendingNode(trx) {

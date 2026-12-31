@@ -6,7 +6,7 @@ import { t } from '../i18n.js';
 import { el, clear, sheet, field, rowCols, catIcon, toast } from '../dom.js';
 import { money, signedMoney, CURRENCIES, dateISO, daysBetween } from '../format.js';
 import { daysWord } from './forecast.js';
-import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, noteAndPending, pendingClass, FOLD_CHEVRON, favSwitch, splitSwitch, historyRow } from './transactions.js';
+import { openTransactionForm, wrapSwipeRow, dayHeader, dayTotals, trxAmountNode, pendingNode, noteAndPending, pendingClass, FOLD_CHEVRON, favSwitch, splitSwitch, historyRow, closeSwipe, noteTyping } from './transactions.js';
 
 export function openSearch(initial = {}) {
   const base = store.baseCurrency();
@@ -254,6 +254,7 @@ export function openSearch(initial = {}) {
   // «Свернуть все» нажато, пока список ещё догружается, — новые дни тоже свёрнуты.
   let foldAllMode = false;
   function run(opts = {}) {
+    closeSwipe();   // набранный в открытой строке комментарий — сначала в базу
     // «Не учитывать избранное» не прячет операции: они остаются в списке
     // полупрозрачными, но в итог, счётчик и суммы дней не входят.
     // Скрытые запланированные («Скрыть» / «Скрывать запланированные») — не показываем.
@@ -388,7 +389,7 @@ export function openSearch(initial = {}) {
   // открытия истории. Позиция прокрутки сохраняется.
   let pending = false;
   const unsub = store.subscribe(() => {
-    if (pending) return;
+    if (pending || noteTyping()) return;
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
@@ -399,7 +400,7 @@ export function openSearch(initial = {}) {
       if (scroller) scroller.scrollTop = top;
     });
   });
-  const modal = sheet(initial.title || t('search'), body, { full: true, onClose: unsub });
+  const modal = sheet(initial.title || t('search'), body, { full: true, onClose: () => { closeSwipe(); unsub(); } });
   // Строка «Свернуть» прилипает сразу под поиском: её отступ = высота шапки
   // (−8px, как у самой шапки; липкость считается от внутреннего отступа листа).
   // Тень — у нижней из закреплённых строк, когда список уехал под неё.
