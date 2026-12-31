@@ -1,6 +1,6 @@
 // models.js — фабрики сущностей и данные по умолчанию.
 
-export const APP_VERSION = '3.05';
+export const APP_VERSION = '3.06';
 
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -145,7 +145,7 @@ export const DEFAULT_SETTINGS = {
   onboarded: false,     // показан ли вводный тур
   background: 'none',   // фоновый паттерн ('none' | id | 'custom')
   bgCustom: null,       // свой фон (dataURL)
-  cards: [],            // банковские карты с комиссией (см. store.cards)
+  cards: [],            // «Комиссии»: карты, сайты, банкоматы (см. store.cards)
   budgetTotal: 0,       // общий месячный лимит (0 = не задан)
   budgetDetailed: false,// детализировать лимиты по категориям
   budgetMutedMonth: '', // месяц (YYYY-MM), в котором уведомление о лимите отключено

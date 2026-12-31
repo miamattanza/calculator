@@ -233,7 +233,7 @@ export async function init() {
   }
 
   setLang(state.settings.language);
-  // v3.04 (один раз): карта из настройки версий 3.02–3.03 — первая в разделе «Карты».
+  // v3.04 (один раз): карта из настройки версий 3.02–3.03 — первая в разделе «Комиссии».
   // Имя «Карта» на языке приложения: в комментариях всё работает как раньше.
   const c = state.settings.cardFee;
   if (c) {
@@ -241,7 +241,8 @@ export async function init() {
     const rule = c.kind   // 3.02: одно число, процент или сумма в валюте cur
       ? { cur: c.kind === 'sum' && c.cur || base, tcur: c.kind === 'sum' ? c.cur || base : 'USD', limit: 50, low: part(c.value, c.kind === 'pct'), high: null }
       : { cur: c.cur || base, tcur: c.tcur || 'USD', limit: Number(c.limit) || 50, low: c.low || part(), high: c.high || null };
-    if (!cards().length && (rule.low.v > 0 || rule.high)) await saveCard({ name: t('card_t'), on: !!c.on, ...rule });
+    const word = t('card_w'), name = word[0].toUpperCase() + word.slice(1);
+    if (!cards().length && (rule.low.v > 0 || rule.high)) await saveCard({ name, on: !!c.on, ...rule });
     await db.remove('settings', 'cardFee');
     delete state.settings.cardFee;
   }
@@ -588,8 +589,9 @@ export async function deleteTransaction(id) {
   emit();
 }
 
-// ---- «Карты»: комиссия банка по имени карты в комментарии --------------------
-// settings.cards — до CARD_MAX карт: { id, name, on,
+// ---- «Комиссии»: комиссия карты, сайта или банкомата по названию в комментарии ---
+// (до v3.05 раздел назывался «Карты», поэтому в коде это «cards».)
+// settings.cards — до CARD_MAX штук: { id, name, on,
 //   cur   — валюта карты: в ней банк считает комиссию, в ней же и показываем;
 //   tcur  — валюта тарифа банка (порог и ставки «числом»), обычно доллар;
 //   limit — порог покупки в валюте тарифа;
@@ -602,7 +604,7 @@ export async function deleteTransaction(id) {
 // в валюте операции, sum и cur — она же в валюте карты, fee — тариф, tr и k — курсы }.
 // Поэтому при правке комиссия считается от введённой суммы по тому же тарифу и курсу
 // и не удваивается, а без имени возвращается прежняя сумма.
-export const CARD_MAX = 3;
+export const CARD_MAX = 5;
 export const cards = () => state.settings.cards || [];
 // Добавить карту (без id) или изменить: можно передать только то, что меняется.
 export async function saveCard({ id, ...data }) {
